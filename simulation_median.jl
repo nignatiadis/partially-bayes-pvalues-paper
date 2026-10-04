@@ -13,6 +13,7 @@ using Random
 using JLD2
 using QuadGK
 using LogarithmicNumbers
+using StaticArrays: SVector
 
 dir = @__DIR__
 
@@ -122,6 +123,10 @@ sign_pvals = min.(pvalue.(sign_tests), 1)
 
 Ss = Empirikos.ScaledChiSquareSample.(vars, nobs.(iidsamples) .- 1)
 config_samples = EmpirikosBNP.ConfigurationSample.(iidsamples)
+# Keep the existing sufficient statistics when changing configuration storage.
+config_samples = map(config_samples) do sample
+    EmpirikosBNP.ConfigurationSample(SVector{K}(sample.configuration), sample.S², sample.Z̄)
+end
 
 
 neal2 = EmpirikosBNP.NealAlgorithm2(Ss)

@@ -13,6 +13,7 @@ using Random
 using JLD2
 using RCall
 using MosekTools
+using StaticArrays: SVector
 
 dir = @__DIR__
 
@@ -133,6 +134,10 @@ ttest_pvals = pvalue.(ttests)
 
 Ss = Empirikos.ScaledChiSquareSample.(vars, nobs.(iidsamples) .- 1)
 config_samples = EmpirikosBNP.ConfigurationSample.(iidsamples)
+# Keep the existing sufficient statistics when changing configuration storage.
+config_samples = map(config_samples) do sample
+    EmpirikosBNP.ConfigurationSample(SVector{K}(sample.configuration), sample.S², sample.Z̄)
+end
 muhat_scaled = mu_hats .* sqrt.(nobs.(iidsamples))
 
 

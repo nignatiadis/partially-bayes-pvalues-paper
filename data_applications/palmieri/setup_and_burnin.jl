@@ -14,6 +14,7 @@ using Distributions
 using Random
 using JLD2
 using LinearAlgebra
+using StaticArrays: SVector
 
 CHECKPOINT_DIR = joinpath(DIR, "checkpoints")
 FLIP_SIGNS = any(==("--flip"), ARGS)
@@ -40,6 +41,10 @@ vars = var.(EmpirikosBNP.iid_samples.(iidsamples))
 mu_hats = mean.(EmpirikosBNP.iid_samples.(iidsamples))
 Ss = Empirikos.ScaledChiSquareSample.(vars, nobs.(iidsamples) .- 1)
 config_samples = EmpirikosBNP.ConfigurationSample.(iidsamples)
+# Keep the existing sufficient statistics when changing configuration storage.
+config_samples = map(config_samples) do sample
+    EmpirikosBNP.ConfigurationSample(SVector{size(diffs, 2)}(sample.configuration), sample.S², sample.Z̄)
+end
 
 # T-test p-values
 ttests = OneSampleTTest.(eachrow(diffs))
