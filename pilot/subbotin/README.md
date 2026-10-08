@@ -24,12 +24,13 @@ manifest, and checks the package revision, laptop cache, R and a small MOSEK sol
 Do not run `Pkg.update()`: the manifest pins the version used on the laptop.
 
 Submission defaults match the existing cluster script: account `pi-ignat`,
-partition `caslake`. It creates 50 array tasks, at most 10 running simultaneously,
-each requesting one CPU, 8 GB and 12 hours, plus a dependent summary job.
-Account/partition overrides and output/concurrency settings are supported:
+partition `caslake`. It creates 50 array tasks without an array concurrency throttle;
+the cluster scheduler controls concurrency. Each task requests one CPU, 8 GB and
+12 hours, plus a separate dependent summary job.
+Account/partition overrides and an output directory setting are supported:
 
 ```sh
-PILOT_CONCURRENCY=5 PILOT_OUTPUT=/your/scratch/subbotin \
+PILOT_OUTPUT=/your/scratch/subbotin \
     bash pilot/subbotin/submit.sh --account=YOUR_ACCOUNT --partition=YOUR_PARTITION
 ```
 
@@ -92,9 +93,10 @@ any obsolete dependency-blocked summary job rather than leaving it pending.
 This is a calibration pilot, not a proof of MCMC convergence. Fifty replications
 may still leave appreciable Monte Carlo uncertainty. Record its results whether
 favorable or unfavorable; they should not be selectively omitted from a later study.
-The result metadata retains original task IDs for later reuse, but the original
-full-study submission script is unchanged: excluding completed pilot task IDs
-from a future full run must be configured when preparing that run.
+The result metadata retains original task IDs for reuse. The original full-study
+submission script is unchanged; use `../full_study/submit.sh` for the longer-chain
+rerun with validation and reuse of the completed pilot and laptop fits. See
+`../full_study/README.md` for the complete grid and submission instructions.
 
 ## Review and local tests
 

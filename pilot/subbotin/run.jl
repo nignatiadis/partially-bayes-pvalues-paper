@@ -32,7 +32,7 @@ function comparators(d, p, folder)
     pvalues, sens_decisions
 end
 
-function run_pilot(p, output_dir; reuse_seed1 = true)
+function run_pilot(p, output_dir; reuse_seed1 = true, cache = p.task_id == 10 ? CACHE : nothing)
     verify_environment()
     mkpath(output_dir)
     result_path = joinpath(output_dir, "method_res_$(p.task_id).jld2")
@@ -43,8 +43,8 @@ function run_pilot(p, output_dir; reuse_seed1 = true)
             println("SKIP complete seed $(p.seed), original task $(p.task_id)")
             return
         end
-        cached = reuse_seed1 && p.seed == 1
-        d, pb = cached ? load_seed1(p) : (generate_data(p), Dict{Symbol,Any}())
+        cached = reuse_seed1 && p.seed == 1 && cache !== nothing
+        d, pb = cached ? load_seed1(p; path = cache) : (generate_data(p), Dict{Symbol,Any}())
         folder = joinpath(output_dir, "chains", "seed_$(p.seed)")
         mkpath(folder)
         design_path = joinpath(folder, "design.jld2")
@@ -84,7 +84,7 @@ function run_pilot(p, output_dir; reuse_seed1 = true)
         atomic_save(result_path; protocol = p, results, pvalues, decisions, pb_windows = pb,
             alternative = d.alternative, data_digest = data_digest(d.z),
             reused_laptop_pb = cached, seed = p.seed, task_id = p.task_id,
-            subbotin_param = p.shape, variance_dbn = Uniform(p.variance_limits...),
+            subbotin_param = p.shape, variance_dbn = variance_distribution(p),
             effect_size = p.effect_size, n = p.n, n1 = p.n1, K = p.K,
             julia_version = string(VERSION))
         println("COMPLETE seed $(p.seed): $result_path"); flush(stdout)

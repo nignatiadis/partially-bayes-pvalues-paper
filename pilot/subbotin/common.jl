@@ -18,17 +18,24 @@ original_tree_prior() = PolyaTreeDistribution(
         boundary_multiplier = 0.1, boundary_power = 0, symmetric = true),
     symmetrized = true, median_centered = false)
 
-function protocol(seed; n = 10_000, n1 = 1000, burnin = 100_000, retained = 100_000, chunk = 1000)
-    1 <= seed <= 50 || error("Pilot seeds are 1:50")
+function protocol(seed; scenario = 10, n = 10_000, n1 = 1000, burnin = 100_000, retained = 100_000, chunk = 1000)
+    1 <= seed <= 100 || error("Study seeds are 1:100")
+    1 <= scenario <= 10 || error("Study scenarios are 1:10")
     retained % (2 * chunk) == 0 || error("Each retained half must contain whole batches")
-    (; seed, task_id = 10 * seed, n, n1, K = 12, shape = 3.0, effect_size = 2.5,
-        variance_limits = (0.5, 2.0), alpha_shape_scale = (2.0, 2.0),
+    task_id = 10 * (seed - 1) + scenario
+    shape = (1.0, 1.5, 2.0, 2.5, 3.0)[cld(scenario, 2)]
+    variance_limits = isodd(scenario) ? (1.0, 1.0) : (0.5, 2.0)
+    (; seed, task_id, n, n1, K = 12, shape, effect_size = 2.5,
+        variance_limits, alpha_shape_scale = (2.0, 2.0),
         tree_depth = 8, tree_inner = (20.0, 2), tree_boundary = (0.1, 0),
         tree_base_df = 8, burnin, retained, chunk, bh_level = 0.1, oracle_rtol = 0.01,
-        dp_seed = 72000 + 10 * seed, polya_seed = 73000 + 10 * seed,
-        sens_general_seed = 81000 + 10 * seed, sens_gaussian_seed = 82000 + 10 * seed,
+        dp_seed = 72000 + task_id, polya_seed = 73000 + task_id,
+        sens_general_seed = 81000 + task_id, sens_gaussian_seed = 82000 + task_id,
         revision = REVISION)
 end
+
+variance_distribution(p) = p.variance_limits[1] == p.variance_limits[2] ?
+    Dirac(p.variance_limits[1]) : Uniform(p.variance_limits...)
 
 function verify_environment()
     VERSION == v"1.10.12" || error("Use Julia 1.10.12 to match the laptop runs; found $VERSION")
@@ -63,11 +70,11 @@ function generate_data(p)
     Random.seed!(1)
     noise = rand(truth, p.n, p.K)
     alternatives = sample(1:p.n, p.n1; replace = false)
-    variances = rand(Uniform(p.variance_limits...), p.n)
+    variances = rand(variance_distribution(p), p.n)
     for _ in 1:p.seed
         noise .= rand(truth, p.n, p.K)
         alternatives .= sample(1:p.n, p.n1; replace = false)
-        variances .= rand(Uniform(p.variance_limits...), p.n)
+        variances .= rand(variance_distribution(p), p.n)
     end
     alternative = falses(p.n)
     alternative[alternatives] .= true
@@ -77,9 +84,9 @@ function generate_data(p)
     prepare_data((noise .+ mus) .* sigmas, mus, sigmas, alternative)
 end
 
-function load_seed1(p)
-    isfile(CACHE) || error("Missing laptop cache: run export_cache.jl on the laptop before packaging")
-    saved = load(CACHE)
+function load_seed1(p; path = CACHE)
+    isfile(path) || error("Missing laptop cache: $path")
+    saved = load(path)
     saved["protocol"] == p || error("Laptop cache does not match requested protocol")
     d = prepare_data(saved["z"], saved["mus"], saved["sigmas"], saved["alternative"])
     data_digest(d.z) == saved["data_digest"] || error("Laptop data checksum mismatch")

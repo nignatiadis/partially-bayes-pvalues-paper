@@ -10,7 +10,7 @@ OUTPUT=${PILOT_OUTPUT:-$ROOT/pilot/subbotin/results}
 mkdir -p "$OUTPUT" "$ROOT/pilot/subbotin/logs"
 OUTPUT=$(cd "$OUTPUT" && pwd)
 "${JULIA_BIN:-julia}" --project="$ROOT" --startup-file=no --threads=1 pilot/subbotin/preflight.jl
-JOB=$(sbatch --parsable --array="1-50%${PILOT_CONCURRENCY:-10}" \
+JOB=$(sbatch --parsable --array=1-50 \
     --output="$ROOT/pilot/subbotin/logs/pilot-%A_%a.log" "$@" \
     "$ROOT/pilot/subbotin/pilot.sbatch" "$ROOT" "$OUTPUT")
 JOB=${JOB%%;*}

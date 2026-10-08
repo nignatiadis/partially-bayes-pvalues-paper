@@ -1,12 +1,13 @@
 include("common.jl")
 
-function aggregate(output; seeds = 1:50)
-    missing_seeds = [s for s in seeds if !isfile(joinpath(output, "method_res_$(10s).jld2"))]
+function aggregate(output; seeds = 1:50, scenario = 10)
+    task_id(seed) = protocol(seed; scenario).task_id
+    missing_seeds = [s for s in seeds if !isfile(joinpath(output, "method_res_$(task_id(s)).jld2"))]
     isempty(missing_seeds) || error("Incomplete pilot; missing seeds $missing_seeds. Not averaging successful jobs only.")
     rows = NamedTuple[]
     for seed in seeds
-        saved = load(joinpath(output, "method_res_$(10seed).jld2"))
-        @assert saved["protocol"] == protocol(seed)
+        saved = load(joinpath(output, "method_res_$(task_id(seed)).jld2"))
+        @assert saved["protocol"] == protocol(seed; scenario)
         @assert keys(saved["results"]) == METHODS
         alternative = saved["alternative"]
         for method in METHODS
@@ -14,13 +15,13 @@ function aggregate(output; seeds = 1:50)
             rule = method in (:sens_general, :sens_gaussian) ? "SENS" : "BH"
             for (metric, value) in (("FDP", m.FDP_BH), ("power", m.Power_BH),
                 ("rejections", m.discoveries_BH), ("false_discoveries", m.false_discoveries_BH))
-                push!(rows, (; seed, task_id = 10seed, method = string(method), rule,
+                push!(rows, (; seed, task_id = task_id(seed), method = string(method), rule,
                     window = "all_100k", metric, value = Float64(value)))
             end
             if hasproperty(saved["pvalues"], method)
                 pvalues = getproperty(saved["pvalues"], method)
                 for threshold in THRESHOLDS
-                    push!(rows, (; seed, task_id = 10seed, method = string(method), rule,
+                    push!(rows, (; seed, task_id = task_id(seed), method = string(method), rule,
                         window = "all_100k", metric = "null_rate_$(threshold)",
                         value = mean(pvalues[.!alternative] .<= threshold)))
                 end
@@ -31,7 +32,7 @@ function aggregate(output; seeds = 1:50)
             m = pvalue_metrics(alternative, pvalues)
             for (metric, value) in (("FDP", m.FDP_BH), ("power", m.Power_BH),
                 ("rejections", m.discoveries_BH), ("false_discoveries", m.false_discoveries_BH))
-                push!(rows, (; seed, task_id = 10seed, method = string(method), rule = "BH",
+                push!(rows, (; seed, task_id = task_id(seed), method = string(method), rule = "BH",
                     window = "$(window)_50k", metric, value = Float64(value)))
             end
         end
