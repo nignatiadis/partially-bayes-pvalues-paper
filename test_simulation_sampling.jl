@@ -1,0 +1,59 @@
+include("simulation_sampling.jl")
+using Empirikos, DataFrames
+using Test
+
+@testset "Compact storage and checkpoint replay on Julia LTS" begin
+    Random.seed!(1)
+    p = (; n = 80, K = 12, burnin = 3, retained = 8, chunk = 2)
+    iid = EmpirikosBNP.IIDSample.([randn(p.K) for _ in 1:p.n])
+    observed = mean.(getproperty.(iid, :Z))
+    ss = ScaledChiSquareSample.(var.(getproperty.(iid, :Z)), p.K - 1)
+    dp = EmpirikosBNP.NealAlgorithm2(ss; α_dist = Gamma(2, 2))
+    prior = PolyaTreeDistribution(base = Empirikos.fold(TDist(8)/std(TDist(8))), J = 3,
+        ρ = EmpirikosBNP.PTFun(; inner_multiplier = 20.0, inner_power = 2,
+            boundary_multiplier = 0.1, boundary_power = 0, symmetric = true),
+        symmetrized = true, median_centered = false)
+    pt = EmpirikosBNP.NealAlgorithm8Polya(EmpirikosBNP.ConfigurationSample.(iid); base_polya = prior, neal_cp = deepcopy(dp))
+    for (name, method, initial) in (("dp", :neal2, dp), ("pt", :neal_polya, pt))
+        mktempdir() do dir
+            Random.seed!(782)
+            reference = fit!(deepcopy(initial), false; burnin = p.burnin, samples = p.retained)
+            expected_rng = rand(10)
+            expected_full = method == :neal2 ? EmpirikosBNP._pval_fun(reference, observed .* sqrt(p.K)) : EmpirikosBNP._pval_fun(reference, observed)
+            Random.seed!(782)
+            density_path = method == :neal_polya ? joinpath(dir, "density.bin") : nothing
+            compact_chain!(deepcopy(initial), observed, p, dir, name; density_path, until = p.burnin + p.chunk)
+            tracepath = joinpath(dir, name * ".csv")
+            checkpoint = joinpath(dir, name * ".jld2")
+            committed = read(tracepath)
+            open(io -> truncate(io, length(committed) - 1), tracepath, "r+")
+            @test_throws ErrorException compact_chain!(deepcopy(initial), observed, p, dir, name)
+            write(tracepath, committed)
+            # Simulate termination mid-row and mid-write of the next checkpoint.
+            open(io -> print(io, "retained,3,part"), tracepath, "a")
+            write(checkpoint * ".next", "partial JLD2")
+            resumed, windows = compact_chain!(deepcopy(initial), observed, p, dir, name; density_path)
+            @test rand(10) == expected_rng
+            @test resumed.assignments == reference.gc.assignments
+            @test windows.full ≈ expected_full atol = 1e-14
+            trace = CSV.read(joinpath(dir, name * ".csv"), DataFrame)
+            @test trace.phase == vcat(fill("warmup", p.burnin), fill("retained", p.retained))
+            @test trace.iteration == vcat(1:p.burnin, 1:p.retained)
+            @test length(readdir(dir)) == (method == :neal_polya ? 3 : 2)
+            if density_path !== nothing
+                bands = density_bands(density_path, p.retained)
+                draws = hcat([Float64.(pdf.(Ref(t), bands.grid)) for t in reference.realized_pts]...)
+                @test bands.lower == [quantile(row, 0.005) for row in eachrow(draws)]
+                @test bands.upper == [quantile(row, 0.995) for row in eachrow(draws)]
+                @test bands.final == draws[:, end]
+            end
+            mktempdir() do uninterrupted
+                Random.seed!(782)
+                _, expected = compact_chain!(deepcopy(initial), observed, p, uninterrupted, name)
+                @test windows.first == expected.first
+                @test windows.last == expected.last
+                @test read(tracepath) == read(joinpath(uninterrupted, name * ".csv"))
+            end
+        end
+    end
+end

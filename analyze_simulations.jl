@@ -11,10 +11,13 @@ function load_and_process_results(dir::String; task_ids=1:500)
     all_results = []
     
     for task_id in task_ids
-        file_path = joinpath(dir, "simulation_results", "method_res_$(task_id).jld2")
+        file_path = joinpath(dir, "method_res_$(task_id).jld2")
         
         if isfile(file_path)
-            data = load(file_path)
+            data = jldopen(file_path, "r") do f
+                Dict(k => f[k] for k in ("seed", "subbotin_param", "variance_dbn",
+                    "effect_size", "K", "n", "n1", "results"))
+            end
             
             push!(all_results, (
                 task_id = task_id,
@@ -28,7 +31,7 @@ function load_and_process_results(dir::String; task_ids=1:500)
                 results = data["results"]
             ))
         else
-            @warn "File not found: $file_path"
+            error("Missing task $task_id at $file_path")
         end
     end
     
@@ -68,7 +71,7 @@ function aggregate_results(df::DataFrame)
     metrics = [:Uniformity_Pval, :Power_Pval, :discoveries_Pval, 
                :FDP_BH, :Power_BH, :discoveries_BH]
     
-    aggregated = combine(
+    aggregated = DataFrames.combine(
         groupby(df, [:method, :subbotin_param, :variance_dbn]),
         [metric => mean => Symbol(string(metric) * "_mean") for metric in metrics]...,
         [metric => std => Symbol(string(metric) * "_std") for metric in metrics]...,
@@ -105,10 +108,10 @@ function process_simulation_results(dir::String; task_ids=1:500, include_std=fal
     return df_aggregated
 end
 
-dir = @__DIR__
+dir = isempty(ARGS) ? joinpath(@__DIR__, "simulation_results") : abspath(only(ARGS))
 results_df = process_simulation_results(dir; task_ids=1:1000)
 # 
-CSV.write(joinpath(dir, "aggregated_results.csv"), results_df)
+CSV.write(joinpath(isempty(ARGS) ? @__DIR__() : dir, "aggregated_results.csv"), results_df)
 # 
 # # Or save as JLD2
 # jldsave(joinpath(dir, "aggregated_results.jld2"); results_df = results_df)

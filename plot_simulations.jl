@@ -3,12 +3,14 @@ Pkg.activate()
 using CSV
 using DataFrames
 using Plots
+import PGFPlotsX
 using LaTeXStrings
 pgfplotsx()  
 push!(PGFPlotsX.CUSTOM_PREAMBLE, "\\usepackage{amssymb}")
 push!(PGFPlotsX.CUSTOM_PREAMBLE, "\\usepackage{amsmath}")
 
-df = CSV.read("aggregated_results.csv", DataFrame)
+output = isempty(ARGS) ? pwd() : abspath(only(ARGS))
+df = CSV.read(joinpath(output, "aggregated_results.csv"), DataFrame)
 
 # check if EPB ~ Normal PB
 
@@ -190,5 +192,5 @@ display(plot_row1)
 display(plot_row2)
 
 # Save the plots
-savefig(plot_row1, "simulation_results_row1_dirac.pdf")
-savefig(plot_row2, "simulation_results_row2_uniform.pdf")
+savefig(plot_row1, joinpath(output, "simulation_results_row1_dirac.pdf"))
+savefig(plot_row2, joinpath(output, "simulation_results_row2_uniform.pdf"))

@@ -14,8 +14,16 @@ using JLD2
 using RCall
 using MosekTools
 using StaticArrays: SVector
+using FileWatching.Pidfile: mkpidlock
+include("simulation_sampling.jl")
 
 dir = @__DIR__
+VERSION == v"1.10.14" || error("Use Julia 1.10.14 for this study")
+output = mkpath(get(ENV, "STUDY_OUTPUT", joinpath(dir, "simulation_results_lts")))
+store_name = joinpath(output, "method_res_$(task_id).jld2")
+task_lock = mkpidlock(store_name * ".pid"; wait = false)
+atexit(() -> close(task_lock))
+isfile(store_name) && exit(0)
 
 # Overal simulation strategy
 
@@ -118,7 +126,9 @@ source($(sens_file))
 
 
 R"""
+set.seed($(81000 + task_id))
 FDR_res_general <- SENS($Zs_mat, $α_bh, option='General')
+set.seed($(82000 + task_id))
 FDR_res_gaussian <- SENS($Zs_mat, $α_bh, option='Gaussian')
 """
 R"""
@@ -151,10 +161,11 @@ epb_pvals = epb_fit.pvalue
 
 # Partially Bayes method
 
-neal2 = EmpirikosBNP.NealAlgorithm2(Ss)
-neal2_samples = fit!(neal2; samples=10_000, burnin=5_000)
-
-neal2_pvals = EmpirikosBNP._pval_fun(neal2_samples, muhat_scaled)
+settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000)
+Random.seed!(72000 + task_id)
+neal2 = EmpirikosBNP.NealAlgorithm2(Ss; α_dist = Gamma(2, 2))
+neal2, dp_windows = compact_chain!(neal2, mu_hats, settings, output, "normal_dp_$task_id")
+neal2_pvals = dp_windows.full
 
 
 pt = PolyaTreeDistribution(base=Empirikos.fold(TDist(8)/std(TDist(8))), 
@@ -165,12 +176,11 @@ pt = PolyaTreeDistribution(base=Empirikos.fold(TDist(8)/std(TDist(8))),
     median_centered=false)
 
 
+Random.seed!(73000 + task_id)
 neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, neal_cp=deepcopy(neal2))
-neal_polya_samples = StatsBase.fit!(neal8polya; samples=10_000, burnin=2_000)
-#neal_polya_samples = StatsBase.fit!(neal8polya; samples=200, burnin=100)
-
-
-neal_polya_pvals = EmpirikosBNP._pval_fun(neal_polya_samples, mu_hats; method=:monte_carlo)
+density_path = seed == 1 ? joinpath(output, "density_$task_id.bin") : nothing
+_, polya_windows = compact_chain!(neal8polya, mu_hats, settings, output, "polya_$task_id"; density_path)
+neal_polya_pvals = polya_windows.full
 oracle_pvals = EmpirikosBNP._pval_custom.(config_samples, mu_hats, σs, Ref(dbn); rtol=0.01)
 
 
@@ -186,12 +196,15 @@ results = (
 )
 
 
-store_name = joinpath(dir, "simulation_results", "method_res_$(task_id).jld2")
-
-
 jldsave(
-    store_name;
+    store_name * ".next";
     results = results,
+    pvalues = (; ttest = ttest_pvals, epb = epb_pvals, oracle = oracle_pvals,
+        neal2 = neal2_pvals, neal_polya = neal_polya_pvals),
+    sens_decisions = (; general = Bool.(SENS_rjs_general), gaussian = Bool.(SENS_rjs_gaussian)),
+    pb_windows = (; neal2 = dp_windows, neal_polya = polya_windows),
+    Hs_bool, settings, julia_version = VERSION,
+    tree_bands = seed == 1 ? density_bands(density_path, settings.retained) : nothing,
     seed = seed,
     noise_dbn = dbn,
     subbotin_param = subbotin_param,  
@@ -203,18 +216,10 @@ jldsave(
     task_id = task_id
 )
 
-if seed==1 
-    store_name2 = joinpath(dir, "simulation_results", "method_res_$(task_id)_tree.jld2")
-    jldsave(
-        store_name2;
-        neal_polya_samples = neal_polya_samples,
-        neal2_samples = neal2_samples,
-        iidsamples = iidsamples,
-        μs = μs,
-        σs = σs,
-        Hs_bool
-    )
-end
+mv(store_name * ".next", store_name)
+rm(joinpath(output, "normal_dp_$task_id.jld2"))
+rm(joinpath(output, "polya_$task_id.jld2"))
+seed == 1 && rm(density_path)
 
 
 

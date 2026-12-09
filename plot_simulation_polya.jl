@@ -44,21 +44,22 @@ for (idx, key_idx) in enumerate(idx_set)
     variance_dbn, subbotin_param, seed = key_combinations[key_idx]
     true_dbn = PGeneralizedGaussian(0, 1, subbotin_param) / std(PGeneralizedGaussian(0, 1, subbotin_param))
     
-    file_path = joinpath(dir, "method_res_$(key_idx)_tree.jld2")
-    data = load(file_path)
-
-    neal_polya_samples = data["neal_polya_samples"]
-    @show n_mc = length(neal_polya_samples.realized_pts)
-
     μs = -4:0.01:4
-    densities = zeros(length(μs), n_mc)
-    for j in Base.OneTo(n_mc)
-        pt_sample = neal_polya_samples.realized_pts[j]
-        densities[:, j] = pdf(pt_sample, μs)
+    if isempty(ARGS)
+        samples = load(joinpath(dir, "method_res_$(key_idx)_tree.jld2"), "neal_polya_samples")
+        densities = Matrix{Float64}(undef, length(μs), length(samples.realized_pts))
+        for (j, tree) in enumerate(samples.realized_pts)
+            densities[:, j] = pdf(tree, μs)
+        end
+        lower_q = transf.([quantile(row, 0.005) for row in eachrow(densities)])
+        upper_q = transf.([quantile(row, 0.995) for row in eachrow(densities)])
+        final_density = densities[:, end]
+    else
+        bands = load(joinpath(only(ARGS), "method_res_$(key_idx).jld2"), "tree_bands")
+        @assert μs == bands.grid
+        lower_q, upper_q = transf.(bands.lower), transf.(bands.upper)
+        final_density = bands.final
     end
-    
-    lower_q = transf.([quantile(densities[i, :], 0.005) for i in 1:length(μs)])
-    upper_q = transf.([quantile(densities[i, :], 0.995) for i in 1:length(μs)])
     
     if idx == 1
         myplot = plot(μs, transf.(pdf(true_dbn, μs)), 
@@ -112,15 +113,14 @@ for (idx, key_idx) in enumerate(idx_set)
               label=false)
     end
     
-    pt_final = neal_polya_samples.realized_pts[end]
     if idx == 1
-        plot!(myplot, μs, transf.(pdf(pt_final, μs)), 
+        plot!(myplot, μs, transf.(final_density),
               lw=1, 
               color=:green,
               alpha=0.6,
               label="Post.")
     else
-        plot!(myplot, μs, transf.(pdf(pt_final, μs)), 
+        plot!(myplot, μs, transf.(final_density),
               lw=1, 
               color=:green,
               alpha=0.6,
@@ -141,7 +141,7 @@ combined_plot = plot(plots_list...,
 
 combined_plot
 
-savefig(combined_plot, "posterior_polya_trees_$(idx_key).pdf")
+savefig(combined_plot, joinpath(isempty(ARGS) ? pwd() : only(ARGS), "posterior_polya_trees_$(idx_key).pdf"))
 end
 
 
