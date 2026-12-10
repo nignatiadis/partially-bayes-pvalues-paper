@@ -18,7 +18,7 @@ const REVISION = "efb9c4644b39f7d5587570069ed1decf54cbb38c"
 const BURNIN = 100_000
 const DP_RETAINED = 100_000
 const THIN = 50
-const BATCH = 250
+const BATCH = 1000
 
 tree_prior() = PolyaTreeDistribution(
     base = Empirikos.fold(TDist(8) / std(TDist(8))), J = 8, α = 1.0,
