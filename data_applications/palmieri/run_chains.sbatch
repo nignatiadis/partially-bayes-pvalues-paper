@@ -1,6 +1,6 @@
 #!/bin/bash
 # Submit from data_applications/palmieri. Resubmitting resumes each chain;
-# RETAINED=500000 sbatch run_chains.sbatch extends them.
+# RETAINED=500000 sbatch run_chains.sbatch extends them; FLIP=1 runs the sign-flipped data.
 
 #SBATCH --job-name=palmieri-chains
 #SBATCH --array=1-4
@@ -15,5 +15,5 @@ set -eu
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 LC_ALL=C
 
 # A job killed at its time limit leaves a stale lock that would block the resubmitted job.
-rm -f "output/chains_202612/chain_$SLURM_ARRAY_TASK_ID/run.pid"
-"${JULIA_BIN:-julia}" --threads=1 run_chains.jl "$SLURM_ARRAY_TASK_ID" "${RETAINED:-200000}"
+rm -f "output/chains_202612${FLIP:+_flip}/chain_$SLURM_ARRAY_TASK_ID/run.pid"
+"${JULIA_BIN:-julia}" --threads=1 run_chains.jl "$SLURM_ARRAY_TASK_ID" "${RETAINED:-200000}" ${FLIP:+--flip}

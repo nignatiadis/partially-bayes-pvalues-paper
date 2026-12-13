@@ -34,10 +34,11 @@ function palmieri_data(; flip = FLIP_SIGNS)
     @assert all(isfinite, differences)
     sign_flips, flip_seed, flip_source = nothing, nothing, nothing
     if flip
-        flip_source = joinpath(PALMIERI, "checkpoints", "flip_files", "neal2_results_flip.jld2")
-        sign_flips, flip_seed, enabled = load(flip_source, "sign_flips", "flip_seed", "flip_enabled")
-        @assert enabled && size(sign_flips) == size(differences)
-        @assert all(s -> s == -1 || s == 1, sign_flips)
+        # The signs drawn by setup_and_burnin.jl --flip; the SHA is that of the October flipped run.
+        flip_seed, flip_source = 1, "setup_and_burnin.jl"
+        sign_flips = 2 .* rand(Xoshiro(flip_seed), Bernoulli(0.5), size(differences)) .- 1
+        @assert bytes2hex(sha256(vec(UInt8.(sign_flips .== 1)))) ==
+            "85a4e0dde92bffb8a8ade5ada5d1e58a6b0c8c89a74b43725a7e6e229992282a"
         differences .*= sign_flips
     end
     iid = E.IIDSample.(eachrow(differences))
