@@ -4,7 +4,7 @@ using Test
 
 @testset "Compact storage and checkpoint replay on Julia LTS" begin
     Random.seed!(1)
-    p = (; n = 80, K = 12, burnin = 3, retained = 8, chunk = 2)
+    p = (; n = 80, K = 12, burnin = 3, retained = 8, chunk = 2, rb_thin = 2)
     iid = EmpirikosBNP.IIDSample.([randn(p.K) for _ in 1:p.n])
     observed = mean.(getproperty.(iid, :Z))
     ss = ScaledChiSquareSample.(var.(getproperty.(iid, :Z)), p.K - 1)
@@ -36,6 +36,8 @@ using Test
             @test rand(10) == expected_rng
             @test resumed.assignments == reference.gc.assignments
             @test windows.full ≈ expected_full atol = 1e-14
+            method == :neal_polya &&
+                @test windows.rb.full ≈ EmpirikosBNP._rb_pvals(reference, observed, 2:2:p.retained) rtol = 1e-12
             trace = CSV.read(joinpath(dir, name * ".csv"), DataFrame)
             @test trace.phase == vcat(fill("warmup", p.burnin), fill("retained", p.retained))
             @test trace.iteration == vcat(1:p.burnin, 1:p.retained)

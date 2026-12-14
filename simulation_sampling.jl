@@ -11,11 +11,16 @@ function trace_row(iteration, components, logalpha, n; tree = nothing)
         density_2 = tree === nothing ? NaN : pdf(tree, 2.0))
 end
 
+# Sum, over the retained draws whose number is a multiple of thin, of each unit's exact null
+# tail probability given the draw's tree and the unit's cluster variance (Rao-Blackwellization).
+rb_sums(result, observed, first_draw, thin) = EmpirikosBNP._rb_pval_sums(result, observed,
+    filter(j -> (first_draw + j - 1) % thin == 0, axes(result.Zs_mat, 2)))
+
 function retained_batch!(gc, observed, p, first_draw, n, density_path)
     result = fit!(gc, false; burnin = 0, samples = n)
     polya = gc isa EmpirikosBNP.NealAlgorithm8Polya
     values = if polya
-        vec(sum(abs.(result.Zs_mat) .>= abs.(observed); dims = 2))
+        [vec(sum(abs.(result.Zs_mat) .>= abs.(observed); dims = 2)) rb_sums(result, observed, first_draw, p.rb_thin)]
     else
         n .* EmpirikosBNP._pval_fun(result, observed .* sqrt(p.K))
     end
@@ -43,7 +48,7 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
     tracepath = joinpath(folder, name * ".csv")
     completed = tracebytes = 0
     polya = gc isa EmpirikosBNP.NealAlgorithm8Polya
-    first = zeros(polya ? Int : Float64, p.n)
+    first = polya ? zeros(p.n, 2) : zeros(p.n)  # Polya columns: exceedance counts, RB sums
     last = zero(first)
     if isfile(checkpoint)
         s = load(checkpoint)
@@ -90,9 +95,12 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
             GC.gc()
         end
     end
-    tailprob(x, n) = polya ? (1 .+ x) ./ (1 + n) : x ./ n
-    gc, (; full = tailprob(first + last, p.retained), first = tailprob(first, p.retained ÷ 2),
-        last = tailprob(last, p.retained ÷ 2))
+    tailprob(x, n) = polya ? (1 .+ x[:, 1]) ./ (1 + n) : x ./ n
+    windows(f) = (; full = f(first + last, p.retained), first = f(first, p.retained ÷ 2),
+        last = f(last, p.retained ÷ 2))
+    polya || return gc, windows(tailprob)
+    @assert (p.retained ÷ 2) % p.rb_thin == 0
+    gc, merge(windows(tailprob), (; rb = windows((x, n) -> x[:, 2] ./ (n ÷ p.rb_thin))))
 end
 
 function density_bands(path, retained)

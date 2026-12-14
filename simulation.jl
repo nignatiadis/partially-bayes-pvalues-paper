@@ -161,7 +161,7 @@ epb_pvals = epb_fit.pvalue
 
 # Partially Bayes method
 
-settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000)
+settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000, rb_thin = 100)
 Random.seed!(72000 + task_id)
 neal2 = EmpirikosBNP.NealAlgorithm2(Ss; α_dist = Gamma(2, 2))
 neal2, dp_windows = compact_chain!(neal2, mu_hats, settings, output, "normal_dp_$task_id")
@@ -181,6 +181,7 @@ neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, nea
 density_path = seed == 1 ? joinpath(output, "density_$task_id.bin") : nothing
 _, polya_windows = compact_chain!(neal8polya, mu_hats, settings, output, "polya_$task_id"; density_path)
 neal_polya_pvals = polya_windows.full
+neal_polya_rb_pvals = polya_windows.rb.full
 oracle_pvals = EmpirikosBNP._pval_custom.(config_samples, mu_hats, σs, Ref(dbn); rtol=0.01)
 
 
@@ -189,6 +190,7 @@ results = (
     ttest = evaluate_pvals(Hs_bool, ttest_pvals),
     neal2 = evaluate_pvals(Hs_bool, neal2_pvals),
     neal_polya = evaluate_pvals(Hs_bool, neal_polya_pvals),
+    neal_polya_rb = evaluate_pvals(Hs_bool, neal_polya_rb_pvals),
     oracle = evaluate_pvals(Hs_bool, oracle_pvals),
     sens_general = evaluate_rjs(Hs_bool, Bool.(SENS_rjs_general)),
     sens_gaussian = evaluate_rjs(Hs_bool, Bool.(SENS_rjs_gaussian)),
@@ -200,7 +202,8 @@ jldsave(
     store_name * ".next";
     results = results,
     pvalues = (; ttest = ttest_pvals, epb = epb_pvals, oracle = oracle_pvals,
-        neal2 = neal2_pvals, neal_polya = neal_polya_pvals),
+        neal2 = neal2_pvals, neal_polya = neal_polya_pvals,
+        neal_polya_rb = neal_polya_rb_pvals),
     sens_decisions = (; general = Bool.(SENS_rjs_general), gaussian = Bool.(SENS_rjs_gaussian)),
     pb_windows = (; neal2 = dp_windows, neal_polya = polya_windows),
     Hs_bool, settings, julia_version = VERSION,
