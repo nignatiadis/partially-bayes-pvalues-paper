@@ -32,11 +32,11 @@ function rb_pvals(draws, prior, data, observed, units)
     sums ./ length(draws)
 end
 
-function retained_batch!(gc, observed, p, first_draw, n, density_path)
+function retained_batch!(gc, observed, p, first_draw, n, density_path, density_grid, shift)
     result = fit!(gc, false; burnin = 0, samples = n)
     polya = gc isa EmpirikosBNP.NealAlgorithm8Polya
     values = if polya
-        vec(sum(abs.(result.Zs_mat) .>= abs.(observed); dims = 2))
+        vec(sum(abs.(result.Zs_mat .+ shift) .>= abs.(observed); dims = 2))
     else
         n .* EmpirikosBNP._pval_fun(result, observed .* sqrt(p.K))
     end
@@ -44,24 +44,25 @@ function retained_batch!(gc, observed, p, first_draw, n, density_path)
         tree = polya ? result.realized_pts[j] : nothing) for j in 1:n]
     if density_path !== nothing
         # Fixed-size columns let a replay overwrite the same draws after interruption.
-        grid = -4:0.01:4
         open(density_path, isfile(density_path) ? "r+" : "w+") do io
-            offset = (first_draw - 1) * length(grid) * sizeof(Float64)
+            offset = (first_draw - 1) * length(density_grid) * sizeof(Float64)
             filesize(density_path) >= offset || error("Incomplete density draws")
             seek(io, offset)
             for tree in result.realized_pts
-                write(io, Float64.(pdf.(Ref(tree), grid)))
+                write(io, Float64.(pdf.(Ref(tree), density_grid)))
             end
         end
     end
-    draws = polya ? [rb_draw(result, j) for j in 1:n if (first_draw + j - 1) % p.rb_thin == 0] : []
+    draws = polya && hasproperty(p, :rb_thin) ? [rb_draw(result, j) for j in 1:n if (first_draw + j - 1) % p.rb_thin == 0] : []
     values, trace, draws
 end
 
-# Also returns every rb_thin-th retained draw of a Polya chain (see rb_draw).
+# Also returns every rb_thin-th retained draw of a Polya chain (see rb_draw), if p has rb_thin.
+# The Polya p-values count the retained draws with |Z̄ᵢ⁽ᵇ⁾ + shiftᵢ| >= |observedᵢ|.
 # The checkpoint records the committed CSV length. Replay an interrupted batch
 # from its saved RNG state after discarding any uncommitted trace rows.
-function compact_chain!(gc, observed, p, folder, name; density_path = nothing, until = p.burnin + p.retained)
+function compact_chain!(gc, observed, p, folder, name; density_path = nothing,
+        density_grid = -4:0.01:4, shift = 0, until = p.burnin + p.retained)
     checkpoint = joinpath(folder, name * ".jld2")
     tracepath = joinpath(folder, name * ".csv")
     completed = tracebytes = 0
@@ -77,7 +78,7 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
         copy!(Random.default_rng(), s["rng"])
     end
     if density_path !== nothing && completed > p.burnin
-        bytes = (completed - p.burnin) * length(-4:0.01:4) * sizeof(Float64)
+        bytes = (completed - p.burnin) * length(density_grid) * sizeof(Float64)
         isfile(density_path) && filesize(density_path) >= bytes || error("Incomplete density draws")
     end
     if tracebytes > 0
@@ -99,7 +100,7 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
                 end
             else
                 start = completed - p.burnin + 1
-                values, rows, new_draws = retained_batch!(gc, observed, p, start, n, density_path)
+                values, rows, new_draws = retained_batch!(gc, observed, p, start, n, density_path, density_grid, shift)
                 target = start <= p.retained ÷ 2 ? first : last
                 target .+= values
                 append!(draws, new_draws)
@@ -120,8 +121,7 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
         last = tailprob(last, p.retained ÷ 2)), draws
 end
 
-function density_bands(path, retained)
-    grid = -4:0.01:4
+function density_bands(path, retained; grid = -4:0.01:4)
     open(path, "r") do io
         @assert filesize(path) == sizeof(Float64) * length(grid) * retained
         draws = Mmap.mmap(io, Matrix{Float64}, (length(grid), retained))

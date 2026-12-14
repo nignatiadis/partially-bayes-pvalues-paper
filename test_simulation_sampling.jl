@@ -66,3 +66,31 @@ using Test
         end
     end
 end
+
+@testset "Median counts with shift and without saved draws" begin
+    Random.seed!(2)
+    p = (; n = 40, K = 12, burnin = 3, retained = 8, chunk = 2)
+    iid = EmpirikosBNP.IIDSample.([randn(p.K) for _ in 1:p.n])
+    mu_hats = mean.(getproperty.(iid, :Z))
+    median_hats = median.(getproperty.(iid, :Z))
+    ss = ScaledChiSquareSample.(var.(getproperty.(iid, :Z)), p.K - 1)
+    dp = EmpirikosBNP.NealAlgorithm2(ss; α_dist = Gamma(2, 2))
+    prior = PolyaTreeDistribution(base = TDist(8)/std(TDist(8)), J = 3,
+        ρ = EmpirikosBNP.PTFun(; inner_multiplier = 20.0, inner_power = 2,
+            boundary_multiplier = 0.1, boundary_power = 0, symmetric = false),
+        symmetrized = false, median_centered = true)
+    pt = EmpirikosBNP.NealAlgorithm8Polya(EmpirikosBNP.ConfigurationSample.(iid); base_polya = prior, neal_cp = dp)
+    Random.seed!(5)
+    reference = fit!(deepcopy(pt), false; burnin = p.burnin, samples = p.retained)
+    mktempdir() do dir
+        Random.seed!(5)
+        density_grid = -2:0.5:5
+        density_path = joinpath(dir, "density.bin")
+        _, windows, draws = compact_chain!(deepcopy(pt), median_hats, p, dir, "pt";
+            density_path, density_grid, shift = median_hats .- mu_hats)
+        @test windows.full ≈ EmpirikosBNP._pval_fun_median(reference, mu_hats, median_hats) atol = 1e-14
+        @test isempty(draws)
+        bands = density_bands(density_path, p.retained; grid = density_grid)
+        @test bands.final == Float64.(pdf.(Ref(reference.realized_pts[end]), density_grid))
+    end
+end

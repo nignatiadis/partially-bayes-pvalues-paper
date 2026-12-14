@@ -14,8 +14,16 @@ using JLD2
 using QuadGK
 using LogarithmicNumbers
 using StaticArrays: SVector
+using FileWatching.Pidfile: mkpidlock
+include("simulation_sampling.jl")
 
 dir = @__DIR__
+VERSION == v"1.10.14" || error("Use Julia 1.10.14 for this study")
+output = mkpath(get(ENV, "STUDY_OUTPUT", joinpath(dir, "simulation_results_median_lts")))
+store_name = joinpath(output, "method_res_$(task_id).jld2")
+task_lock = mkpidlock(store_name * ".pid"; wait = false)
+atexit(() -> close(task_lock))
+isfile(store_name) && exit(0)
 
 
 
@@ -129,11 +137,11 @@ config_samples = map(config_samples) do sample
 end
 
 
-neal2 = EmpirikosBNP.NealAlgorithm2(Ss)
-neal2_samples = fit!(neal2; samples=10_000, burnin=5_000)
-
-muhat_scaled = mu_hats .* sqrt.(nobs.(iidsamples))
-neal2_pvals = EmpirikosBNP._pval_fun(neal2_samples, muhat_scaled)
+settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000)
+Random.seed!(72000 + task_id)
+neal2 = EmpirikosBNP.NealAlgorithm2(Ss; α_dist = Gamma(2, 2))
+neal2, dp_windows = compact_chain!(neal2, mu_hats, settings, output, "normal_dp_$task_id")
+neal2_pvals = dp_windows.full
 
 
 pt = PolyaTreeDistribution(base=TDist(8)/std(TDist(8)), 
@@ -144,10 +152,14 @@ pt = PolyaTreeDistribution(base=TDist(8)/std(TDist(8)),
     median_centered=true)
 
 
+Random.seed!(73000 + task_id)
 neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, neal_cp=deepcopy(neal2))
-neal_polya_samples = StatsBase.fit!(neal8polya; samples=10_000, burnin=2_000)
-
-neal_polya_pvals= EmpirikosBNP._pval_fun_median(neal_polya_samples, mu_hats, median_hats)
+density_path = seed == 1 ? joinpath(output, "density_$task_id.bin") : nothing
+density_grid = -2:0.01:5
+# As in EmpirikosBNP._pval_fun_median: count the draws with |Z̄ᵢ⁽ᵇ⁾ - μ̂ᵢ + medianᵢ| >= |medianᵢ|.
+_, polya_windows = compact_chain!(neal8polya, median_hats, settings, output, "polya_$task_id";
+    density_path, density_grid, shift = median_hats .- mu_hats)
+neal_polya_pvals = polya_windows.full
 
 config_samples_median = EmpirikosBNP.ConfigurationSample.(collect.(eachrow(Zs_mat .- median_hats)), 1, median_hats)  
 oracle_pvals = _pval_custom2.(config_samples_median, median_hats, 1.0, Ref(dbn); rtol=1e-3)
@@ -168,12 +180,14 @@ results = (
     oracle = evaluate_pvals(Hs_bool, oracle_pvals)
 )
 
-store_name = joinpath(dir, "simulation_results", "median", "method_res_$(task_id).jld2")
-
-
 jldsave(
-    store_name;
+    store_name * ".next";
     results = results,
+    pvalues = (; ttest = ttest_pvals, sign = sign_pvals, oracle = oracle_pvals,
+        neal2 = neal2_pvals, neal_polya = neal_polya_pvals),
+    pb_windows = (; neal2 = dp_windows, neal_polya = polya_windows),
+    Hs_bool, settings, julia_version = VERSION,
+    tree_bands = seed == 1 ? density_bands(density_path, settings.retained; grid = density_grid) : nothing,
     seed = seed,
     dbn_uncentered = dbn_uncentered,
     dbn = dbn,
@@ -184,17 +198,7 @@ jldsave(
     task_id = task_id
 )
 
-if seed==1 
-    store_name2 = joinpath(dir, "simulation_results", "median", "method_res_$(task_id)_tree.jld2")
-    jldsave(
-        store_name2;
-        neal_polya_samples = neal_polya_samples,
-        neal2_samples = neal2_samples,
-        iidsamples = iidsamples,
-        μs = μs,
-        Hs_bool
-    )
-end
-
-
-
+mv(store_name * ".next", store_name)
+rm(joinpath(output, "normal_dp_$task_id.jld2"))
+rm(joinpath(output, "polya_$task_id.jld2"))
+seed == 1 && rm(density_path)
