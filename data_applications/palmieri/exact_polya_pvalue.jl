@@ -40,7 +40,11 @@ function _pval_tree(kernel::StudentTKernel, config_sample, z, d; rtol)
     leaf = fill(start, length(u))
     crossing(j) = head[j] <= length(splits) ? μ - u[j] + σ * splits[head[j]] : Inf
     next_t = [crossing(j) for j in eachindex(u)]
-    log_leaf_sum = length(u) * log_leaf[start]
+    # Leaves can have probability 0: count the x_j in them, and sum the log probabilities
+    # of the others, so that no -Inf enters the running sum.
+    finite(l) = isfinite(l) ? l : 0.0
+    log_leaf_sum = length(u) * finite(log_leaf[start])
+    in_empty = isfinite(log_leaf[start]) ? 0 : length(u)
     a = abs(z)
     width = 0.0025 * σ * kernel.σ₀                     # longest piece given to one rule
     acc = _TailSum()
@@ -49,13 +53,15 @@ function _pval_tree(kernel::StudentTKernel, config_sample, z, d; rtol)
         j = _argmin(next_t)
         cut = passed == 0 ? -a : passed == 1 ? a : Inf
         hi = min(next_t[j], cut)
-        hi > lo && (acc = _add_piece(acc, lo, hi, log_leaf_sum, v, 1 / σ, c, h, a, width))
+        hi > lo && in_empty == 0 &&
+            (acc = _add_piece(acc, lo, hi, log_leaf_sum, v, 1 / σ, c, h, a, width))
         isinf(hi) && break
         if cut <= next_t[j]
             passed += 1
         else
             new = leaf[j] + steps[head[j]]
-            log_leaf_sum += log_leaf[new] - log_leaf[leaf[j]]
+            log_leaf_sum += finite(log_leaf[new]) - finite(log_leaf[leaf[j]])
+            in_empty += isfinite(log_leaf[leaf[j]]) - isfinite(log_leaf[new])
             leaf[j] = new
             head[j] += 1
             next_t[j] = crossing(j)
