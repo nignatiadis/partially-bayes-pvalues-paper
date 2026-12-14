@@ -9,7 +9,7 @@
 #SBATCH --partition=caslake
 
 set -eu
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 LC_ALL=C
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 
 # Execute the Julia script, passing the SLURM_ARRAY_TASK_ID as an argument
 "${JULIA_BIN:-julia}" --project=. --threads=1 simulation_median.jl "$SLURM_ARRAY_TASK_ID"
