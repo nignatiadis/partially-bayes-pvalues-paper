@@ -11,16 +11,32 @@ function trace_row(iteration, components, logalpha, n; tree = nothing)
         density_2 = tree === nothing ? NaN : pdf(tree, 2.0))
 end
 
-# Sum, over the retained draws whose number is a multiple of thin, of each unit's exact null
-# tail probability given the draw's tree and the unit's cluster variance (Rao-Blackwellization).
-rb_sums(result, observed, first_draw, thin) = EmpirikosBNP._rb_pval_sums(result, observed,
-    filter(j -> (first_draw + j - 1) % thin == 0, axes(result.Zs_mat, 2)))
+# What the Rao-Blackwellized p-values need from a retained draw: the tree and each unit's cluster variance.
+function rb_draw(result, j)
+    tree = result.realized_pts[j]
+    (; branches = reduce(vcat, tree.ρ.θs), location = tree.μ, scale = tree.σ,
+        variances = getproperty.(result.components[j], :param),
+        assignments = UInt16.(result.assignments[:, j]))
+end
+
+# Rao-Blackwellized p-values of the given units: the average over the saved draws of the null tail
+# probability given the draw's tree and the unit's cluster variance.
+function rb_pvals(draws, prior, data, observed, units)
+    sums = zeros(length(units))
+    for d in draws
+        layers = [d.branches[(2^l - 1):(2^(l + 1) - 2)] for l in 1:prior.J]
+        tree = LocationScale(d.location, d.scale, EmpirikosBNP.PolyaTree(prior, layers))
+        σs = sqrt.(d.variances[d.assignments[units]])
+        sums .+= EmpirikosBNP._pval_custom.(data[units], observed[units], σs, Ref(tree))
+    end
+    sums ./ length(draws)
+end
 
 function retained_batch!(gc, observed, p, first_draw, n, density_path)
     result = fit!(gc, false; burnin = 0, samples = n)
     polya = gc isa EmpirikosBNP.NealAlgorithm8Polya
     values = if polya
-        [vec(sum(abs.(result.Zs_mat) .>= abs.(observed); dims = 2)) rb_sums(result, observed, first_draw, p.rb_thin)]
+        vec(sum(abs.(result.Zs_mat) .>= abs.(observed); dims = 2))
     else
         n .* EmpirikosBNP._pval_fun(result, observed .* sqrt(p.K))
     end
@@ -38,9 +54,11 @@ function retained_batch!(gc, observed, p, first_draw, n, density_path)
             end
         end
     end
-    values, trace
+    draws = polya ? [rb_draw(result, j) for j in 1:n if (first_draw + j - 1) % p.rb_thin == 0] : []
+    values, trace, draws
 end
 
+# Also returns every rb_thin-th retained draw of a Polya chain (see rb_draw).
 # The checkpoint records the committed CSV length. Replay an interrupted batch
 # from its saved RNG state after discarding any uncommitted trace rows.
 function compact_chain!(gc, observed, p, folder, name; density_path = nothing, until = p.burnin + p.retained)
@@ -48,13 +66,14 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
     tracepath = joinpath(folder, name * ".csv")
     completed = tracebytes = 0
     polya = gc isa EmpirikosBNP.NealAlgorithm8Polya
-    first = polya ? zeros(p.n, 2) : zeros(p.n)  # Polya columns: exceedance counts, RB sums
+    first = zeros(polya ? Int : Float64, p.n)
     last = zero(first)
+    draws = []
     if isfile(checkpoint)
         s = load(checkpoint)
         @assert s["protocol"] == p && s["version"] == VERSION
         gc, completed, tracebytes = s["gc"], s["completed"], s["tracebytes"]
-        first, last = s["first"], s["last"]
+        first, last, draws = s["first"], s["last"], s["draws"]
         copy!(Random.default_rng(), s["rng"])
     end
     if density_path !== nothing && completed > p.burnin
@@ -80,9 +99,10 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
                 end
             else
                 start = completed - p.burnin + 1
-                values, rows = retained_batch!(gc, observed, p, start, n, density_path)
+                values, rows, new_draws = retained_batch!(gc, observed, p, start, n, density_path)
                 target = start <= p.retained ÷ 2 ? first : last
                 target .+= values
+                append!(draws, new_draws)
             end
             phase = warmup ? "warmup" : "retained"
             CSV.write(io, [merge((; phase), row) for row in rows]; writeheader = completed == 0,
@@ -90,17 +110,14 @@ function compact_chain!(gc, observed, p, folder, name; density_path = nothing, u
             flush(io)
             completed += n
             jldsave(checkpoint * ".next"; protocol = p, version = VERSION, gc, completed,
-                tracebytes = position(io), first, last, rng = copy(Random.default_rng()))
+                tracebytes = position(io), first, last, draws, rng = copy(Random.default_rng()))
             Base.Filesystem.rename(checkpoint * ".next", checkpoint)
             GC.gc()
         end
     end
-    tailprob(x, n) = polya ? (1 .+ x[:, 1]) ./ (1 + n) : x ./ n
-    windows(f) = (; full = f(first + last, p.retained), first = f(first, p.retained ÷ 2),
-        last = f(last, p.retained ÷ 2))
-    polya || return gc, windows(tailprob)
-    @assert (p.retained ÷ 2) % p.rb_thin == 0
-    gc, merge(windows(tailprob), (; rb = windows((x, n) -> x[:, 2] ./ (n ÷ p.rb_thin))))
+    tailprob(x, n) = polya ? (1 .+ x) ./ (1 + n) : x ./ n
+    gc, (; full = tailprob(first + last, p.retained), first = tailprob(first, p.retained ÷ 2),
+        last = tailprob(last, p.retained ÷ 2)), draws
 end
 
 function density_bands(path, retained)

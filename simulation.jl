@@ -161,7 +161,7 @@ epb_pvals = epb_fit.pvalue
 
 # Partially Bayes method
 
-settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000, rb_thin = 100)
+settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000, rb_thin = 100, rb_cutoff = 0.1)
 Random.seed!(72000 + task_id)
 neal2 = EmpirikosBNP.NealAlgorithm2(Ss; α_dist = Gamma(2, 2))
 neal2, dp_windows = compact_chain!(neal2, mu_hats, settings, output, "normal_dp_$task_id")
@@ -179,9 +179,14 @@ pt = PolyaTreeDistribution(base=Empirikos.fold(TDist(8)/std(TDist(8))),
 Random.seed!(73000 + task_id)
 neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, neal_cp=deepcopy(neal2))
 density_path = seed == 1 ? joinpath(output, "density_$task_id.bin") : nothing
-_, polya_windows = compact_chain!(neal8polya, mu_hats, settings, output, "polya_$task_id"; density_path)
+_, polya_windows, polya_draws = compact_chain!(neal8polya, mu_hats, settings, output, "polya_$task_id"; density_path)
 neal_polya_pvals = polya_windows.full
-neal_polya_rb_pvals = polya_windows.rb.full
+
+# Rao-Blackwellized p-values from every rb_thin-th retained draw, for the units whose counting
+# p-value is at most rb_cutoff; the counting p-values elsewhere.
+rb_units = findall(neal_polya_pvals .<= settings.rb_cutoff)
+neal_polya_rb_pvals = copy(neal_polya_pvals)
+neal_polya_rb_pvals[rb_units] = rb_pvals(polya_draws, pt, config_samples, mu_hats, rb_units)
 oracle_pvals = EmpirikosBNP._pval_custom.(config_samples, mu_hats, σs, Ref(dbn); rtol=0.01)
 
 
@@ -204,6 +209,7 @@ jldsave(
     pvalues = (; ttest = ttest_pvals, epb = epb_pvals, oracle = oracle_pvals,
         neal2 = neal2_pvals, neal_polya = neal_polya_pvals,
         neal_polya_rb = neal_polya_rb_pvals),
+    rb_units,
     sens_decisions = (; general = Bool.(SENS_rjs_general), gaussian = Bool.(SENS_rjs_gaussian)),
     pb_windows = (; neal2 = dp_windows, neal_polya = polya_windows),
     Hs_bool, settings, julia_version = VERSION,

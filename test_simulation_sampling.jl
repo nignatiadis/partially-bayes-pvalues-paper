@@ -32,12 +32,18 @@ using Test
             # Simulate termination mid-row and mid-write of the next checkpoint.
             open(io -> print(io, "retained,3,part"), tracepath, "a")
             write(checkpoint * ".next", "partial JLD2")
-            resumed, windows = compact_chain!(deepcopy(initial), observed, p, dir, name; density_path)
+            resumed, windows, rb_draws = compact_chain!(deepcopy(initial), observed, p, dir, name; density_path)
             @test rand(10) == expected_rng
             @test resumed.assignments == reference.gc.assignments
             @test windows.full ≈ expected_full atol = 1e-14
-            method == :neal_polya &&
-                @test windows.rb.full ≈ EmpirikosBNP._rb_pvals(reference, observed, 2:2:p.retained) rtol = 1e-12
+            if method == :neal_polya
+                units = 1:3:p.n
+                @test length(rb_draws) == p.retained ÷ p.rb_thin
+                @test rb_pvals(rb_draws, prior, pt.data, observed, units) ≈
+                    EmpirikosBNP._rb_pvals(reference, observed, 2:2:p.retained)[units] rtol = 1e-12
+            else
+                @test isempty(rb_draws)
+            end
             trace = CSV.read(joinpath(dir, name * ".csv"), DataFrame)
             @test trace.phase == vcat(fill("warmup", p.burnin), fill("retained", p.retained))
             @test trace.iteration == vcat(1:p.burnin, 1:p.retained)
@@ -51,7 +57,8 @@ using Test
             end
             mktempdir() do uninterrupted
                 Random.seed!(782)
-                _, expected = compact_chain!(deepcopy(initial), observed, p, uninterrupted, name)
+                _, expected, expected_rb_draws = compact_chain!(deepcopy(initial), observed, p, uninterrupted, name)
+                @test rb_draws == expected_rb_draws
                 @test windows.first == expected.first
                 @test windows.last == expected.last
                 @test read(tracepath) == read(joinpath(uninterrupted, name * ".csv"))
