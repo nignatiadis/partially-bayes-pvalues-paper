@@ -108,6 +108,9 @@ idx_filter_CD <- (! pData_palmieri$Characteristics.individual %in% outlier_klaus
 
 #idx_filter_CD <- (disease == "CD")
 i_CD <- individual[idx_filter_CD]
+if (anyNA(i_CD) || any(i_CD == ""))
+  stop("Missing patient ID.")
+
 design_palmieri_CD <- model.matrix(~ 0 + tissue[idx_filter_CD] + i_CD)
 colnames(design_palmieri_CD)[1:2] <- c("I", "nI")
 rownames(design_palmieri_CD) <- i_CD
@@ -140,19 +143,20 @@ individual_CD <- individual[idx_filter_CD]
 I_individuals <- individual_CD[tissue_CD == "I"]
 nI_individuals <- individual_CD[tissue_CD == "nI"]
 
-cat("Are they in same order?", identical(I_individuals, nI_individuals), "\n")
-
+if (anyDuplicated(I_individuals) || anyDuplicated(nI_individuals))
+  stop("Duplicate patient ID within tissue.")
 
 I_samples <- expr_data_CD[, tissue_CD == "I"]
 nI_samples <- expr_data_CD[, tissue_CD == "nI"]
 
-I_individuals_ordered <- I_individuals[order(I_individuals)]
-nI_individuals_ordered <- nI_individuals[order(nI_individuals)]
+I_order <- order(I_individuals)
+nI_order <- order(nI_individuals)
 
-cat("After ordering - same individuals?", identical(I_individuals_ordered, nI_individuals_ordered), "\n")
+if (!identical(I_individuals[I_order], nI_individuals[nI_order]))
+  stop("Patient IDs do not match between inflamed and noninflamed samples.")
 
-diff_matrix <- I_samples - nI_samples
-colnames(diff_matrix) <- individual_CD[tissue_CD == "I"]
+diff_matrix <- I_samples[, I_order] - nI_samples[, nI_order]
+colnames(diff_matrix) <- I_individuals[I_order]
 
 fData_palmieri <-  fData(palmieri_final)
 ttest_results <- rowttests(diff_matrix)
