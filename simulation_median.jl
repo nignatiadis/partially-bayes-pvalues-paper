@@ -154,6 +154,10 @@ pt = PolyaTreeDistribution(base=TDist(8)/std(TDist(8)),
 
 Random.seed!(73000 + task_id)
 neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, neal_cp=deepcopy(neal2))
+# Start from the base distribution (all splits 1/2): an extreme random initial tree can trap the chain
+base_tree = EmpirikosBNP.PolyaTree(pt, [fill!(copy(θ), 0.5) for θ in neal8polya.vp.realized_pt.ρ.θs])
+neal8polya.vp.realized_pt = base_tree / std(base_tree)
+foreach(x -> x.Z̄ = 0.0, neal8polya.data)
 density_path = seed == 1 ? joinpath(output, "density_$task_id.bin") : nothing
 density_grid = -2:0.01:5
 # As in EmpirikosBNP._pval_fun_median: count the draws with |Z̄ᵢ⁽ᵇ⁾ - μ̂ᵢ + medianᵢ| >= |medianᵢ|.

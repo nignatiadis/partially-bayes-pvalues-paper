@@ -39,6 +39,7 @@ function load_and_process_results(dir::String; task_ids=1:500)
     
     for res in all_results
         for (method_name, method_results) in pairs(res.results)
+            isnothing(method_results) && continue  # EPB failed on this task
             push!(rows, (
                 task_id = res.task_id,
                 seed = res.seed,

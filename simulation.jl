@@ -155,8 +155,12 @@ Zs_Ss = Empirikos.NormalChiSquareSample.(muhat_scaled, Ss)
 # Run EPB:
 
 epb =  Empirikos.EmpiricalPartiallyBayesTTest(;α=α_bh, solver=Mosek.Optimizer)
-epb_fit = fit(epb, Zs_Ss)
-epb_pvals = epb_fit.pvalue
+epb_pvals = try
+    fit(epb, Zs_Ss).pvalue
+catch err
+    @warn "EPB failed" err  # the NPMLE solver fails on a few datasets; EPB is then left out for this task
+    nothing
+end
 
 
 # Partially Bayes method
@@ -199,7 +203,7 @@ results = (
     oracle = evaluate_pvals(Hs_bool, oracle_pvals),
     sens_general = evaluate_rjs(Hs_bool, Bool.(SENS_rjs_general)),
     sens_gaussian = evaluate_rjs(Hs_bool, Bool.(SENS_rjs_gaussian)),
-    epb = evaluate_pvals(Hs_bool, epb_pvals)
+    epb = isnothing(epb_pvals) ? nothing : evaluate_pvals(Hs_bool, epb_pvals)
 )
 
 
