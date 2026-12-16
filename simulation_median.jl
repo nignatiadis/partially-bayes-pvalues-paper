@@ -138,7 +138,8 @@ end
 
 
 settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000)
-Random.seed!(72000 + task_id)
+chain = parse(Int, get(ENV, "CHAIN", "0"))  # CHAIN > 0: further independent chains on the same data
+Random.seed!(72000 + task_id + 100_000 * chain)
 neal2 = EmpirikosBNP.NealAlgorithm2(Ss; α_dist = Gamma(2, 2))
 neal2, dp_windows = compact_chain!(neal2, mu_hats, settings, output, "normal_dp_$task_id")
 neal2_pvals = dp_windows.full
@@ -152,7 +153,7 @@ pt = PolyaTreeDistribution(base=TDist(8)/std(TDist(8)),
     median_centered=true)
 
 
-Random.seed!(73000 + task_id)
+Random.seed!(73000 + task_id + 100_000 * chain)
 neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, neal_cp=deepcopy(neal2))
 # Start from the base distribution (all splits 1/2): an extreme random initial tree can trap the chain
 base_tree = EmpirikosBNP.PolyaTree(pt, [fill!(copy(θ), 0.5) for θ in neal8polya.vp.realized_pt.ρ.θs])
