@@ -227,9 +227,10 @@ jldsave(
 )
 
 mv(store_name * ".next", store_name)
-rm(joinpath(output, "normal_dp_$task_id.jld2"))
-rm(joinpath(output, "polya_$task_id.jld2"))
-seed == 1 && rm(density_path)
+if seed != 1
+    rm(joinpath(output, "normal_dp_$task_id.jld2"))
+    rm(joinpath(output, "polya_$task_id.jld2"))
+end
 
 
 
