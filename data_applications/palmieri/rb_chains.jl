@@ -11,7 +11,7 @@ include("chain_tools.jl")
 
 DIR = get(ARGS, 1, joinpath(@__DIR__, "output", "chains_202612"))
 GENES = parse(Int, get(ARGS, 2, "400"))
-STEP = parse(Int, get(ARGS, 3, "4"))
+STEP = parse(Int, get(ARGS, 3, "1"))
 SKIP = parse(Int, get(ARGS, 4, "0"))
 
 chains = filter(d -> isdir(joinpath(DIR, d, "polya")), readdir(DIR))
@@ -48,7 +48,7 @@ function rb_draws(chain)
 end
 
 R = rb_draws.(chains)
-jldsave(joinpath(DIR, "rb_chains.jld2"); genes, cutoff, STEP, chain_dirs = chains, R)
+jldsave(joinpath(DIR, "rb_chains.jld2"); genes, cutoff, STEP, SKIP, chain_dirs = chains, R)
 
 rb_pvals = reduce(hcat, [vec(mean(r, dims=2)) for r in R])  # genes × chains
 pooled = vec(mean(rb_pvals, dims=2))

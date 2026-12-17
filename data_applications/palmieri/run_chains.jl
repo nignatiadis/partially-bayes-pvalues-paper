@@ -10,11 +10,11 @@ Pkg.activate(isfile(joinpath(RUN_ENV, "Manifest.toml")) ? RUN_ENV : PAPER_ROOT)
 
 using EmpirikosBNP, Empirikos, Distributions, StatsBase, Statistics, Random
 using CSV, DataFrames, StaticArrays, JLD2, MultipleTesting, HypothesisTests
-using SHA, TOML, LinearAlgebra
+using SHA, LinearAlgebra
 using FileWatching.Pidfile: mkpidlock
 
 const E = EmpirikosBNP
-const REVISION = "efb9c4644b39f7d5587570069ed1decf54cbb38c"
+const INITIAL_SD = parse(Float64, get(ENV, "INITIAL_SD", "0.5"))
 const BURNIN = 100_000
 const DP_RETAINED = 100_000
 const THIN = 50
@@ -177,15 +177,16 @@ function run_sampler!(gc, observed, folder;
 end
 
 function prepare()
-    manifest = TOML.parsefile(joinpath(dirname(Base.active_project()), "Manifest.toml"))
-    @assert only(manifest["deps"]["EmpirikosBNP"])["repo-rev"] == REVISION
+    @assert VERSION == v"1.10.14" && INITIAL_SD > 0
     d = palmieri_data()
     mkpath(RUN_ENV)
+    sources = readdir(joinpath(pkgdir(E), "src"); join=true)
+    revision = bytes2hex(sha256(join(read(f, String) for f in sources if endswith(f, ".jl"))))
     for file in ("Project.toml", "Manifest.toml")
         destination = joinpath(RUN_ENV, file)
         isfile(destination) || cp(joinpath(PAPER_ROOT, file), destination)
     end
-    settings = (; revision = REVISION, julia_version = string(VERSION),
+    settings = (; revision, julia_version = string(VERSION), initial_sd = INITIAL_SD, variance_multiplier = 50,
         burnin = BURNIN, dp_retained = DP_RETAINED, thin = THIN, batch = BATCH, chain = CHAIN,
         alpha_shape_scale = (2.0, 2.0), dp_seed = 1000CHAIN + 1, polya_seed = 1000CHAIN + 2,
         flip_enabled = FLIP_SIGNS, data_sha256 = d.sha256)
@@ -197,10 +198,32 @@ function prepare()
     if isfile(design)
         @assert load(design, "settings") == settings "Existing run has different settings"
     else
+        @assert !isfile(joinpath(RUN_DIR, "polya", "checkpoint.jld2"))
         atomic_save(design; settings, data = d, base_polya = tree_prior(),
             package_path = pathof(E), runner_source = read(@__FILE__, String))
     end
     d
+end
+
+function reuse_normal!(source, d)
+    folder = joinpath(RUN_DIR, "normal_dp")
+    isdir(folder) && return
+    old = joinpath(source, "chain_$CHAIN")
+    settings = load(joinpath(old, "design.jld2"), "settings")
+    @assert settings.chain == CHAIN && settings.dp_seed == 1000CHAIN + 1
+    @assert settings.data_sha256 == d.sha256 && settings.flip_enabled == FLIP_SIGNS
+    FLIP_SIGNS && @assert settings.sign_flips_sha256 == bytes2hex(sha256(vec(UInt8.(d.sign_flips .== 1))))
+    @assert settings.burnin == BURNIN && settings.dp_retained == DP_RETAINED
+    @assert settings.batch == BATCH && settings.thin == THIN && settings.alpha_shape_scale == (2.0, 2.0)
+    normal = joinpath(old, "normal_dp")
+    phase, n, dp = load(joinpath(normal, "checkpoint.jld2"), "phase", "completed", "gc")
+    @assert phase == "retained" && n == DP_RETAINED && dp.data == d.ss
+    @assert all(isfile(joinpath(normal, "draws_$b.jld2")) for b in BATCH:BATCH:n)
+    mktempdir(RUN_DIR) do tmp
+        cp(normal, joinpath(tmp, "normal_dp"))
+        mv(joinpath(tmp, "normal_dp"), folder)
+    end
+    println("Copied completed Normal PB fit from $normal")
 end
 
 function main()
@@ -209,7 +232,7 @@ function main()
     mkpath(RUN_DIR)
     mkpidlock(joinpath(RUN_DIR, "run.pid"); wait = false) do
         d = prepare()
-        println("START NORMAL-DP: 16125 units; flip=$FLIP_SIGNS; 100k warmup + 100k retained; pid=$(getpid())")
+        haskey(ENV, "NORMAL_FROM") && reuse_normal!(ENV["NORMAL_FROM"], d)
         flush(stdout)
         Random.seed!(1000CHAIN + 1)
         dp = E.NealAlgorithm2(d.ss; α_dist = Gamma(2, 2.0))
@@ -217,6 +240,7 @@ function main()
         Random.seed!(1000CHAIN + 2)
         polya = E.NealAlgorithm8Polya(deepcopy(d.configs);
             base_polya = tree_prior(), neal_cp = deepcopy(dp))
+        E.start_at_normal!(polya, INITIAL_SD)
         @assert polya.assignments == dp.assignments
         @assert getproperty.(polya.components, :param) == getproperty.(dp.components, :param)
         @assert polya.logα == dp.logα

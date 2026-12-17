@@ -155,17 +155,13 @@ Zs_Ss = Empirikos.NormalChiSquareSample.(muhat_scaled, Ss)
 # Run EPB:
 
 epb =  Empirikos.EmpiricalPartiallyBayesTTest(;α=α_bh, solver=Mosek.Optimizer)
-epb_pvals = try
-    fit(epb, Zs_Ss).pvalue
-catch err
-    @warn "EPB failed" err  # the NPMLE solver fails on a few datasets; EPB is then left out for this task
-    nothing
-end
+epb_pvals = fit(epb, Zs_Ss).pvalue
 
 
 # Partially Bayes method
 
-settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000, rb_thin = 100, rb_cutoff = 0.1)
+settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000,
+    initial_sd = 0.5, variance_multiplier = 50, rb_thin = 100, rb_cutoff = 0.1)
 Random.seed!(72000 + task_id)
 neal2 = EmpirikosBNP.NealAlgorithm2(Ss; α_dist = Gamma(2, 2))
 neal2, dp_windows = compact_chain!(neal2, mu_hats, settings, output, "normal_dp_$task_id")
@@ -182,6 +178,7 @@ pt = PolyaTreeDistribution(base=Empirikos.fold(TDist(8)/std(TDist(8))),
 
 Random.seed!(73000 + task_id)
 neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, neal_cp=deepcopy(neal2))
+EmpirikosBNP.start_at_normal!(neal8polya, settings.initial_sd)
 density_path = seed == 1 ? joinpath(output, "density_$task_id.bin") : nothing
 _, polya_windows, polya_draws = compact_chain!(neal8polya, mu_hats, settings, output, "polya_$task_id"; density_path)
 neal_polya_pvals = polya_windows.full
@@ -203,7 +200,7 @@ results = (
     oracle = evaluate_pvals(Hs_bool, oracle_pvals),
     sens_general = evaluate_rjs(Hs_bool, Bool.(SENS_rjs_general)),
     sens_gaussian = evaluate_rjs(Hs_bool, Bool.(SENS_rjs_gaussian)),
-    epb = isnothing(epb_pvals) ? nothing : evaluate_pvals(Hs_bool, epb_pvals)
+    epb = evaluate_pvals(Hs_bool, epb_pvals)
 )
 
 

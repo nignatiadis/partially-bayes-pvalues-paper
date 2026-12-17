@@ -37,9 +37,12 @@ end
 
 
 
+# The earlier simulations only saved the counting p-values.
+polya = "neal_polya_rb" in df.method ? "neal_polya_rb" : "neal_polya"
+
 method_colors = Dict(
     "neal2" => RGB(0.0, 0.447, 0.741),       # Blue
-    "neal_polya" => RGB(0.850, 0.325, 0.098), # Orange  
+    polya => RGB(0.850, 0.325, 0.098), # Orange
     "oracle" => RGB(0.929, 0.694, 0.125),     # Yellow/Gold
     "ttest" => RGB(0.494, 0.184, 0.556),      # Purple
     "sens_gaussian" => RGB(0.466, 0.674, 0.188)        # Green
@@ -47,7 +50,7 @@ method_colors = Dict(
 
 method_styles = Dict(
     "neal2" => :solid,
-    "neal_polya" => :dash,
+    polya => :dash,
     "oracle" => :dashdot,
     "ttest" => :dot,
     "sens_gaussian" => :dashdotdot
@@ -55,7 +58,7 @@ method_styles = Dict(
 
 method_markers = Dict(
     "neal2" => :circle,
-    "neal_polya" => :square,
+    polya => :square,
     "oracle" => :diamond,
     "ttest" => :utriangle,
     "sens_gaussian" => :star5
@@ -63,15 +66,15 @@ method_markers = Dict(
 
 method_names = Dict(
     "neal2" => "EPB & Normal PB",
-    "neal_polya" => "Pólya PB",
+    polya => "Pólya PB",
     "oracle" => "oracle",
     "ttest" => "t-test",
     "sens_gaussian" => "SENS"
 )
 
 # Define which methods to use for each metric type
-pval_methods = ["neal2", "neal_polya", "oracle", "ttest"]  # Methods with valid p-values
-fdr_methods = ["neal2", "neal_polya", "oracle", "ttest", "sens_gaussian"]  # All methods for FDR control
+pval_methods = ["neal2", polya, "oracle", "ttest"]  # Methods with valid p-values
+fdr_methods = ["neal2", polya, "oracle", "ttest", "sens_gaussian"]  # All methods for FDR control
 
 metrics = ["Uniformity_Pval", "Power_Pval", "FDP_BH", "Power_BH"]
 y_labels = [

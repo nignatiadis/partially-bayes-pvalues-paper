@@ -4,7 +4,12 @@ using Statistics, MultipleTesting, CSV, DataFrames
 
 const DIR = joinpath(@__DIR__, "output", "chains_202612")
 const grid = exp.(range(log(0.025), log(8), length=1601))
-part(id) = joinpath(DIR, "boundary_$id.jld2")
+# Use the same draws as rb_chains.jl, in ten batches per chain.
+const SKIP, STOP, STEP = load(joinpath(DIR, "rb_chains.jld2"), "SKIP", "cutoff", "STEP")
+const BLOCK = (STOP - SKIP) ÷ 10
+@assert 0 <= SKIP < STOP && SKIP % 1000 == 0 && (STOP - SKIP) % 10_000 == 0
+@assert STEP > 0 && 20 % STEP == 0
+part(id) = joinpath(DIR, "boundary_$(SKIP)_$(STOP)_$(STEP)_$id.jld2")
 
 # In units of the tree scale, the density on each leaf is proportional to
 # (1 + x²/6)^(-9/2) times the leaf probability (variance-standardized t₈ base).
@@ -44,19 +49,18 @@ function tails(config, scale, prior, weights)
     mass[2:end] ./ mass[1]
 end
 
-# Ten jobs per chain. As in rb_chains.jl, use every 200th sweep after 1,000,000.
 function run_part(id)
     chain = joinpath(DIR, "chain_$(cld(id, 10))")
     data, prior = load(joinpath(chain, "design.jld2"), "data", "base_polya")
     @assert prior.symmetrized && prior.J == 8 && Empirikos.unfold(prior.base) == TDist(8)/std(TDist(8))
-    start = 1_000_000 + 200_000 * mod(id-1, 10)
+    start = SKIP + BLOCK * mod(id-1, 10)
     file = part(id)
     sums, done = isfile(file) ? load(file, "sums", "done") : (zeros(length(grid), length(data.configs)), start)
-    for b in done+1000:1000:start+200_000
+    for b in done+1000:1000:start+BLOCK
         draws, trees, A, V = load(joinpath(chain, "polya", "draws_$b.jld2"),
             "draws", "trees", "assignments", "component_variances")
-        @assert draws[4:4:end] == b-800:200:b
-        for j in 4:4:length(draws)
+        @assert draws == b-950:50:b
+        for j in STEP:STEP:length(draws)
             layers = [trees.branches[2^l-1:2^(l+1)-2, j] for l in 1:prior.J]
             weights = 2^prior.J .* exp.(EmpirikosBNP.PolyaTree(prior, layers).log_leaf_probs)
             for i in eachindex(data.configs)
@@ -64,7 +68,7 @@ function run_part(id)
                 sums[:, i] .+= tails(data.configs[i], scale, prior, weights)
             end
         end
-        if b % 50_000 == 0
+        if b % 50_000 == 0 || b == start + BLOCK
             @assert all(isfinite, sums)
             jldsave(file * ".next"; sums, done=b)
             Base.Filesystem.rename(file * ".next", file)
@@ -84,10 +88,10 @@ function combine()
     p = zeros(length(grid), length(vars))
     for id in 1:40
         sums, done = load(part(id), "sums", "done")
-        @assert done == 1_000_000 + 200_000 * mod1(id, 10)
+        @assert done == SKIP + BLOCK * mod1(id, 10)
         p .+= sums
     end
-    p ./= 40_000
+    p ./= 4 * (STOP - SKIP) ÷ (50 * STEP)
 
     # Pool genes with identical sample variances before fitting each regression.
     levels = sort(unique(vars))

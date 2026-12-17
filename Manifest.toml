@@ -308,8 +308,8 @@ version = "0.6.3"
 
 [[deps.EmpirikosBNP]]
 deps = ["Distributions", "Empirikos", "LogarithmicNumbers", "ProgressMeter", "QuadGK", "Random", "Roots", "Setfield", "StatsBase", "TransformVariables"]
-git-tree-sha1 = "59a52179ce1aae24c3247429cd428f7b7babda8a"
-repo-rev = "ae66ec0be2a8a40ad2795470fe2f65c7a1a0a736"
+git-tree-sha1 = "a9f51bffe5879cb725d7ed1e3739ef888e158b96"
+repo-rev = "b20e673dcec48d69b30df81d38be9ad3055a1362"
 repo-url = "https://github.com/nignatiadis/EmpirikosBNP.jl"
 uuid = "ea739e02-4d30-4a0b-9098-9554a276d33c"
 version = "1.0.0-DEV"

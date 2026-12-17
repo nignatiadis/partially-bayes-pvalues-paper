@@ -137,7 +137,9 @@ config_samples = map(config_samples) do sample
 end
 
 
-settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000)
+settings = (; task_id, n, K, burnin = 100_000, retained = 100_000, chunk = 1_000,
+    initial_sd = 0.5, variance_multiplier = 50, imputation_center = :tree_mean,
+    rb_thin = 100, rb_cutoff = 0.1)
 chain = parse(Int, get(ENV, "CHAIN", "0"))  # CHAIN > 0: further independent chains on the same data
 Random.seed!(72000 + task_id + 100_000 * chain)
 neal2 = EmpirikosBNP.NealAlgorithm2(Ss; α_dist = Gamma(2, 2))
@@ -155,18 +157,18 @@ pt = PolyaTreeDistribution(base=TDist(8)/std(TDist(8)),
 
 Random.seed!(73000 + task_id + 100_000 * chain)
 neal8polya = EmpirikosBNP.NealAlgorithm8Polya(config_samples; base_polya=pt, neal_cp=deepcopy(neal2))
-# Start from the base distribution (all splits 1/2): an extreme random initial tree can trap the chain
-base_tree = EmpirikosBNP.PolyaTree(pt, [fill!(copy(θ), 0.5) for θ in neal8polya.vp.realized_pt.ρ.θs])
-neal8polya.vp.realized_pt = base_tree / std(base_tree)
-foreach(x -> x.Z̄ = 0.0, neal8polya.data)
+EmpirikosBNP.start_at_normal!(neal8polya, settings.initial_sd)
 density_path = seed == 1 ? joinpath(output, "density_$task_id.bin") : nothing
 density_grid = -2:0.01:5
 # As in EmpirikosBNP._pval_fun_median: count the draws with |Z̄ᵢ⁽ᵇ⁾ - μ̂ᵢ + medianᵢ| >= |medianᵢ|.
-_, polya_windows = compact_chain!(neal8polya, median_hats, settings, output, "polya_$task_id";
+_, polya_windows, polya_draws = compact_chain!(neal8polya, median_hats, settings, output, "polya_$task_id";
     density_path, density_grid, shift = median_hats .- mu_hats)
 neal_polya_pvals = polya_windows.full
 
-config_samples_median = EmpirikosBNP.ConfigurationSample.(collect.(eachrow(Zs_mat .- median_hats)), 1, median_hats)  
+config_samples_median = EmpirikosBNP._median_config.(config_samples, mu_hats, median_hats)
+rb_units = findall(neal_polya_pvals .<= settings.rb_cutoff)
+neal_polya_rb_pvals = copy(neal_polya_pvals)
+neal_polya_rb_pvals[rb_units] = rb_pvals(polya_draws, pt, config_samples_median, median_hats, rb_units)
 oracle_pvals = _pval_custom2.(config_samples_median, median_hats, 1.0, Ref(dbn); rtol=1e-3)
 
 
@@ -182,6 +184,7 @@ results = (
     sign = evaluate_pvals(Hs_bool, sign_pvals),
     neal2 = evaluate_pvals(Hs_bool, neal2_pvals),
     neal_polya = evaluate_pvals(Hs_bool, neal_polya_pvals),
+    neal_polya_rb = evaluate_pvals(Hs_bool, neal_polya_rb_pvals),
     oracle = evaluate_pvals(Hs_bool, oracle_pvals)
 )
 
@@ -189,7 +192,8 @@ jldsave(
     store_name * ".next";
     results = results,
     pvalues = (; ttest = ttest_pvals, sign = sign_pvals, oracle = oracle_pvals,
-        neal2 = neal2_pvals, neal_polya = neal_polya_pvals),
+        neal2 = neal2_pvals, neal_polya = neal_polya_pvals, neal_polya_rb = neal_polya_rb_pvals),
+    rb_units,
     pb_windows = (; neal2 = dp_windows, neal_polya = polya_windows),
     Hs_bool, settings, julia_version = VERSION,
     tree_bands = seed == 1 ? density_bands(density_path, settings.retained; grid = density_grid) : nothing,

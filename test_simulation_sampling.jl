@@ -14,6 +14,12 @@ using Test
             boundary_multiplier = 0.1, boundary_power = 0, symmetric = true),
         symmetrized = true, median_centered = false)
     pt = EmpirikosBNP.NealAlgorithm8Polya(EmpirikosBNP.ConfigurationSample.(iid); base_polya = prior, neal_cp = deepcopy(dp))
+    EmpirikosBNP.start_at_normal!(pt, 0.5)
+    @test all(iszero(x.Z̄) for x in pt.data)
+    @test pt.assignments == dp.assignments && pt.components == dp.components
+    @test var(pt.vp.realized_pt) ≈ 1
+    edges = [0.0; prior.stored_splits[end]; Inf]
+    @test exp.(pt.vp.realized_pt.ρ.log_leaf_probs) ≈ -2 .* diff(ccdf.(Normal(0, 0.5), edges))
     for (name, method, initial) in (("dp", :neal2, dp), ("pt", :neal_polya, pt))
         mktempdir() do dir
             Random.seed!(782)
@@ -67,9 +73,9 @@ using Test
     end
 end
 
-@testset "Median counts with shift and without saved draws" begin
+@testset "Median p-values from counts and saved draws" begin
     Random.seed!(2)
-    p = (; n = 40, K = 12, burnin = 3, retained = 8, chunk = 2)
+    p = (; n = 40, K = 12, burnin = 3, retained = 8, chunk = 2, rb_thin = 2)
     iid = EmpirikosBNP.IIDSample.([randn(p.K) for _ in 1:p.n])
     mu_hats = mean.(getproperty.(iid, :Z))
     median_hats = median.(getproperty.(iid, :Z))
@@ -80,6 +86,11 @@ end
             boundary_multiplier = 0.1, boundary_power = 0, symmetric = false),
         symmetrized = false, median_centered = true)
     pt = EmpirikosBNP.NealAlgorithm8Polya(EmpirikosBNP.ConfigurationSample.(iid); base_polya = prior, neal_cp = dp)
+    EmpirikosBNP.start_at_normal!(pt, 0.5)
+    @test all(iszero(x.Z̄) for x in pt.data)
+    @test var(pt.vp.realized_pt) ≈ 1
+    edges = [-Inf; prior.stored_splits[end]; Inf]
+    @test exp.(pt.vp.realized_pt.ρ.log_leaf_probs) ≈ diff(cdf.(Normal(0, 0.5), edges))
     Random.seed!(5)
     reference = fit!(deepcopy(pt), false; burnin = p.burnin, samples = p.retained)
     mktempdir() do dir
@@ -89,7 +100,11 @@ end
         _, windows, draws = compact_chain!(deepcopy(pt), median_hats, p, dir, "pt";
             density_path, density_grid, shift = median_hats .- mu_hats)
         @test windows.full ≈ EmpirikosBNP._pval_fun_median(reference, mu_hats, median_hats) atol = 1e-14
-        @test isempty(draws)
+        configs = EmpirikosBNP._median_config.(pt.data, mu_hats, median_hats)
+        @test length(draws) == p.retained ÷ p.rb_thin
+        @test rb_pvals(draws, prior, configs, median_hats, 1:p.n) ≈
+            EmpirikosBNP._pval_fun_median(reference, mu_hats, median_hats;
+                method = :integration, draws = 2:2:p.retained) rtol = 1e-12
         bands = density_bands(density_path, p.retained; grid = density_grid)
         @test bands.final == Float64.(pdf.(Ref(reference.realized_pts[end]), density_grid))
     end
