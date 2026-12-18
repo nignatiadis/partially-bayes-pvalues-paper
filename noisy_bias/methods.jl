@@ -78,12 +78,14 @@ function _npmle(Zs, grid)
     prior, loglik
 end
 
-# The NPMLE is computed on a grid over the range of Y0 with spacing σ1/10 (so that miscalibration
-# reflects estimation error rather than discretization) and on a 300-point grid; we keep the
-# solution with the larger marginal likelihood, which guards against occasional stalled solves.
-function npmle_prior(Y0, σ1)
+# The NPMLE is computed on a grid over the range of Y0 with spacing at most 0.01, the same rule for
+# every γ (Y0 does not depend on γ). We also fit on a 300-point grid and keep the solution with the
+# larger marginal likelihood, which guards against occasional stalled solves.
+const npmle_spacing = 0.01
+
+function npmle_prior(Y0)
     lo, hi = extrema(Y0)
-    fine = range(lo, hi; length = clamp(ceil(Int, (hi - lo) / (σ1 / 10)) + 1, 2, 1_000))
+    fine = range(lo, hi; length = ceil(Int, (hi - lo) / npmle_spacing) + 1)
     coarse = range(lo, hi; length = 300)
     Zs = NormalSample.(Y0, σ0)
     fits = [_npmle(Zs, grid) for grid in (fine, coarse)]

@@ -36,7 +36,7 @@ pvalues[:oracle_G] = pb_pvalues(G, d.Y1, d.Y0, d.σ1)       # true G
 pvalues[:sham] = sham_pvalues(d.Y1, d.Y0, d.σ1)
 pvalues[:normal_eb] = pb_pvalues(normal_eb_prior(d.Y0), d.Y1, d.Y0, d.σ1)
 pvalues[:normal_hb] = normal_hb_pvalues(d.Y1, d.Y0, d.σ1)
-timings[:npmle] = @elapsed pvalues[:npmle] = pb_pvalues(npmle_prior(d.Y0, d.σ1), d.Y1, d.Y0, d.σ1)
+timings[:npmle] = @elapsed pvalues[:npmle] = pb_pvalues(npmle_prior(d.Y0), d.Y1, d.Y0, d.σ1)
 
 for (j, model) in enumerate((:dp, :dpgm))
     timings[model] = @elapsed fit = bnp_pvalues(d.Y1, d.Y0, d.σ1; model, burnin, samples,
@@ -48,6 +48,6 @@ end
 results = Dict(method => evaluate(p, d.is_alt) for (method, p) in pvalues)
 
 jldsave(store * ".next"; results, pvalues, data = (; d.Y0, d.Y1, d.b), is_alt = d.is_alt,
-        diagnostics, timings, γ, σ1 = d.σ1, seed, G, n, π1, μ_alt, burnin, samples, task_id,
-        julia_version = VERSION)
+        diagnostics, timings, γ, σ1 = d.σ1, seed, G, n, π1, μ_alt, burnin, samples, npmle_spacing,
+        task_id, julia_version = VERSION)
 mv(store * ".next", store)

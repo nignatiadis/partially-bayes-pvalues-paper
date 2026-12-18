@@ -86,6 +86,9 @@ NOISY_BIAS_SWEEPS=1000 julia --project=. noisy_bias/simulation.jl 4
 # all 500 tasks on SLURM, from the repository root
 sbatch noisy_bias/simulation.sbatch
 
+# refit only the NPMLE of finished tasks after a change to its grid (reuses the stored data)
+sbatch noisy_bias/npmle.sbatch
+
 # aggregate noisy_bias/results/ into noisy_bias/aggregated_results.csv
 julia --project=. noisy_bias/analyze.jl
 ```

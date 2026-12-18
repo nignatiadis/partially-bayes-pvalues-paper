@@ -6,7 +6,7 @@
 #SBATCH --array=1-500
 #SBATCH --time=4:00:00
 #SBATCH --ntasks=1
-#SBATCH --mem-per-cpu=4000
+#SBATCH --mem-per-cpu=16000
 #SBATCH --account=pi-ignat
 #SBATCH --partition=caslake
 
