@@ -85,14 +85,22 @@ end
 
 function combine()
     vars = sample_variances()
-    p = zeros(length(grid), length(vars))
+    # Compare the curves from chains 1–2 and 3–4 before pooling all four.
+    p12 = zeros(length(grid), length(vars))
+    p34 = zero(p12)
     for id in 1:40
         sums, done = load(part(id), "sums", "done")
         @assert done == SKIP + BLOCK * mod1(id, 10)
+        p = id <= 20 ? p12 : p34
         p .+= sums
     end
-    p ./= 4 * (STOP - SKIP) ÷ (50 * STEP)
-    save_boundary("boundary.csv", vars, p)
+    B = 2 * (STOP - SKIP) ÷ (50 * STEP)
+    p12 ./= B
+    p34 ./= B
+    t12, t34 = fit_boundary(vars, p12), fit_boundary(vars, p34)
+    println("Chains 1–2 vs. 3–4: median, 95th percentile and maximum absolute difference in cutoffs ",
+        quantile(abs.(t12 .- t34), [0.5, 0.95, 1.0]))
+    save_boundary("boundary.csv", vars, (p12 .+ p34) ./ 2)
 end
 
 # Normal PB. At each draw, compute the tail areas once per cluster.
@@ -116,7 +124,7 @@ function normal_boundary()
     save_boundary("normal_boundary.csv", vars, p)
 end
 
-function save_boundary(file, vars, p)
+function fit_boundary(vars, p)
     # Pool genes with identical sample variances before fitting each regression.
     levels = sort(unique(vars))
     group = searchsortedfirst.(Ref(levels), vars)
@@ -129,7 +137,11 @@ function save_boundary(file, vars, p)
     for row in eachrow(fit)
         row .= MultipleTesting.isotonic_regression(row ./ weights, weights)
     end
-    boundary = cutoff.(eachcol(fit))[group]
+    cutoff.(eachcol(fit))[group]
+end
+
+function save_boundary(file, vars, p)
+    boundary = fit_boundary(vars, p)
     CSV.write(joinpath(DIR, file), (; vars, quantile=cutoff.(eachcol(p)), boundary))
 end
 
@@ -137,11 +149,11 @@ task = first(ARGS)
 if task == "normal"
     normal_boundary()
 else
-    # With "all", we can start before rb_chains.jl has finished.
-    const SKIP, STOP, STEP = if get(ARGS, 2, "") == "all"
+    # An explicit stride through the saved draws lets us start before rb_chains.jl finishes.
+    const SKIP, STOP, STEP = if length(ARGS) == 2
         retained = [only(CSV.File(joinpath(DIR, "chain_$c", "polya", "summary.csv"))).retained for c in 1:4]
         @assert allequal(retained)
-        (0, first(retained), 1)
+        (0, first(retained), ARGS[2] == "all" ? 1 : parse(Int, ARGS[2]))
     else
         load(joinpath(DIR, "rb_chains.jld2"), "SKIP", "cutoff", "STEP")
     end
