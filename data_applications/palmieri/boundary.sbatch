@@ -14,4 +14,6 @@ set -eu
 export OPENBLAS_NUM_THREADS=1
 task=$SLURM_ARRAY_TASK_ID
 if [ "$task" = 0 ]; then task=combine; fi
-"${JULIA_BIN:-julia}" --project=output/chains_202612/chain_1/env --threads=1 --heap-size-hint=4G boundary.jl "$task"
+dir=${PALMIERI_DIR:-output/chains_202612}
+"${JULIA_BIN:-julia}" --project="$dir/chain_1/env" --threads="${SLURM_CPUS_PER_TASK:-1}" \
+    --heap-size-hint=4G boundary.jl "$task" "$@"

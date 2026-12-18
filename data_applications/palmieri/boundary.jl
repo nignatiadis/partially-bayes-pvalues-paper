@@ -2,13 +2,8 @@
 using EmpirikosBNP, Empirikos, Distributions, StaticArrays, JLD2, QuadGK
 using Statistics, MultipleTesting, CSV, DataFrames
 
-const DIR = joinpath(@__DIR__, "output", "chains_202612")
+const DIR = get(ENV, "PALMIERI_DIR", joinpath(@__DIR__, "output", "chains_202612"))
 const grid = exp.(range(log(0.025), log(8), length=1601))
-# Use the same draws as rb_chains.jl, in ten batches per chain.
-const SKIP, STOP, STEP = load(joinpath(DIR, "rb_chains.jld2"), "SKIP", "cutoff", "STEP")
-const BLOCK = (STOP - SKIP) ÷ 10
-@assert 0 <= SKIP < STOP && SKIP % 1000 == 0 && (STOP - SKIP) % 10_000 == 0
-@assert STEP > 0 && 20 % STEP == 0
 part(id) = joinpath(DIR, "boundary_$(SKIP)_$(STOP)_$(STEP)_$id.jld2")
 
 # In units of the tree scale, the density on each leaf is proportional to
@@ -63,7 +58,7 @@ function run_part(id)
         for j in STEP:STEP:length(draws)
             layers = [trees.branches[2^l-1:2^(l+1)-2, j] for l in 1:prior.J]
             weights = 2^prior.J .* exp.(EmpirikosBNP.PolyaTree(prior, layers).log_leaf_probs)
-            for i in eachindex(data.configs)
+            Threads.@threads :static for i in eachindex(data.configs)
                 scale = trees.scales[j] * sqrt(V[j][A[i,j]])
                 sums[:, i] .+= tails(data.configs[i], scale, prior, weights)
             end
@@ -83,8 +78,13 @@ function cutoff(p)
     grid[j-1] + (grid[j] - grid[j-1]) * (p[j-1] - 0.001) / (p[j-1] - p[j])
 end
 
+function sample_variances()
+    data = load(joinpath(DIR, "chain_1", "design.jld2"), "data")
+    var.(eachrow(data.differences))
+end
+
 function combine()
-    vars = load(joinpath(DIR, "palmieri_figures.jld2"), "vars")
+    vars = sample_variances()
     p = zeros(length(grid), length(vars))
     for id in 1:40
         sums, done = load(part(id), "sums", "done")
@@ -92,7 +92,31 @@ function combine()
         p .+= sums
     end
     p ./= 4 * (STOP - SKIP) ÷ (50 * STEP)
+    save_boundary("boundary.csv", vars, p)
+end
 
+# Normal PB. At each draw, compute the tail areas once per cluster.
+function normal_boundary()
+    vars = sample_variances()
+    p = zeros(length(grid), length(vars))
+    B = 0
+    for c in 1:4, b in 1000:1000:100_000
+        file = joinpath(DIR, "chain_$c", "normal_dp", "draws_$b.jld2")
+        A, V = load(file, "assignments", "component_variances")
+        for j in axes(A, 2)
+            probs = [2 .* ccdf.(Normal(0, sqrt(v/12)), grid) for v in V[j]]
+            for i in eachindex(vars)
+                @views p[:, i] .+= probs[A[i, j]]
+            end
+            B += 1
+        end
+    end
+    @assert B == 8000
+    p ./= B
+    save_boundary("normal_boundary.csv", vars, p)
+end
+
+function save_boundary(file, vars, p)
     # Pool genes with identical sample variances before fitting each regression.
     levels = sort(unique(vars))
     group = searchsortedfirst.(Ref(levels), vars)
@@ -106,7 +130,23 @@ function combine()
         row .= MultipleTesting.isotonic_regression(row ./ weights, weights)
     end
     boundary = cutoff.(eachcol(fit))[group]
-    CSV.write(joinpath(DIR, "boundary.csv"), (; vars, quantile=cutoff.(eachcol(p)), boundary))
+    CSV.write(joinpath(DIR, file), (; vars, quantile=cutoff.(eachcol(p)), boundary))
 end
 
-only(ARGS) == "combine" ? combine() : run_part(parse(Int, only(ARGS)))
+task = first(ARGS)
+if task == "normal"
+    normal_boundary()
+else
+    # With "all", we can start before rb_chains.jl has finished.
+    const SKIP, STOP, STEP = if get(ARGS, 2, "") == "all"
+        retained = [only(CSV.File(joinpath(DIR, "chain_$c", "polya", "summary.csv"))).retained for c in 1:4]
+        @assert allequal(retained)
+        (0, first(retained), 1)
+    else
+        load(joinpath(DIR, "rb_chains.jld2"), "SKIP", "cutoff", "STEP")
+    end
+    const BLOCK = (STOP - SKIP) ÷ 10
+    @assert 0 <= SKIP < STOP && SKIP % 1000 == 0 && (STOP - SKIP) % 10_000 == 0
+    @assert STEP > 0 && 20 % STEP == 0
+    task == "combine" ? combine() : run_part(parse(Int, task))
+end

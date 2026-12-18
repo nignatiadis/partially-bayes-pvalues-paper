@@ -1,11 +1,11 @@
 # julia --project=. data_applications/palmieri/plot_figures.jl path/to/palmieri_figures.jld2
-using JLD2, Distributions, MultipleTesting, Plots, LaTeXStrings
+using JLD2, CSV, Distributions, Plots, LaTeXStrings
 
 file = only(ARGS)
 folder = dirname(abspath(file))
 mu_hats, vars, ttest_pvals = load(file, "mu_hats", "vars", "ttest_pvals")
 normal_pb, polya_pb = load(file, "normal_pb", "polya_pb")
-qs_neal, qs, density = load(file, "normal_q", "polya_q", "density")
+density = load(file, "density")
 
 pgfplotsx()
 theme(:default; background_color_legend=:transparent, foreground_color_legend=:transparent,
@@ -51,12 +51,15 @@ end
 p = plot_pvalues_qq(ttest_pvals, normal_pb, polya_pb, ("t-test", "Normal PB", "Pólya PB"))
 savefig(p, joinpath(folder, "qqplot_palmieri.pdf"))
 
-# Fig. 5a. Both sets of quantiles are already on the scale of the sample mean.
+# Fig. 5a. Both curves are computed in boundary.jl.
 vars_flat = log.(vars)
 sorted_indices = sortperm(vars_flat)
 grid = vars_flat[sorted_indices]
-isoreg = MultipleTesting.isotonic_regression(qs[sorted_indices])
-isoreg_neal = MultipleTesting.isotonic_regression(qs_neal[sorted_indices])
+function boundary(name)
+    df = CSV.File(joinpath(folder, name))
+    @assert df.vars == vars
+    df.boundary[sorted_indices]
+end
 oracle_t = sqrt.(exp.(grid)) .* quantile(TDist(11), 0.9995) ./ sqrt(12)
 p = histogram2d(vars_flat, mu_hats, bins=50,
     c=cgrad(:algae, rev=false, scale=:exp), xlabel=L"S_i^2", ylabel=L"\bar{Z}_i",
@@ -64,8 +67,8 @@ p = histogram2d(vars_flat, mu_hats, bins=50,
     ylim=(-3.5, 3.5), size=(500, 450))
 for (cutoff, color, style, label) in [
     (oracle_t, "#E69F00", :dash, "t-test"),
-    (isoreg_neal, "#56B4E9", :solid, "Normal PB"),
-    (isoreg, "#009E73", :solid, "Pólya PB")
+    (boundary("normal_boundary.csv"), "#56B4E9", :solid, "Normal PB"),
+    (boundary("boundary.csv"), "#009E73", :solid, "Pólya PB")
 ]
     plot!(p, grid, cutoff, color=color, linestyle=style, label=label, linewidth=1.7)
     plot!(p, grid, -cutoff, color=color, linestyle=style, label="", linewidth=1.7)
