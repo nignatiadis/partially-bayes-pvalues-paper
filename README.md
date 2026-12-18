@@ -69,6 +69,27 @@ julia plot_simulation_polya.jl
 
 The `analyze_simulations.jl` script loads all JLD2 files, computes means/standard deviations grouped by method and parameters, and outputs `aggregated_results.csv`.
 
+## Inference with a noisy estimate of bias
+
+The directory `noisy_bias/` contains the simulation for Section 4.3: biased estimates
+$Y_{i1} \sim \mathrm{N}(\mu_i + b_i, \sigma_1^2)$ and bias estimates $Y_{i0} \sim \mathrm{N}(b_i, 1)$ with
+$b_i \sim 0.7\,\mathrm{N}(0, 0.2^2) + 0.3\,\mathrm{N}(0.8, 0.2^2)$, $n = 10{,}000$ and $10\%$ alternatives with
+$\mu_i = 1.25$. The design is indexed by $\gamma = 1/\sqrt{1 + \sigma_1^2} \in \{0.92, 0.96, 0.98, 0.99, 0.995\}$.
+Each task computes two oracles (true $b_i$; true bias distribution), the bias-corrected z-test, normal
+empirical and hierarchical Bayes, the NPMLE, and the DP and DPGM partially Bayes p-values
+(`noisy_bias/methods.jl`).
+
+```bash
+# one task locally (TASK_ID in 1:500; γ varies fastest), with short chains for a quick check
+NOISY_BIAS_SWEEPS=1000 julia --project=. noisy_bias/simulation.jl 4
+
+# all 500 tasks on SLURM, from the repository root
+sbatch noisy_bias/simulation.sbatch
+
+# aggregate noisy_bias/results/ into noisy_bias/aggregated_results.csv
+julia --project=. noisy_bias/analyze.jl
+```
+
 ## Data Applications
 
 ### Palmieri microarray analysis
