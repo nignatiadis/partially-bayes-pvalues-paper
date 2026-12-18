@@ -1,16 +1,18 @@
-# Aggregate the noisy-bias simulation:  julia --project=. noisy_bias/analyze.jl
-# Writes noisy_bias/aggregated_results.csv with means and standard errors over seeds.
+# julia --project=. noisy_bias/analyze.jl [signed]
 
-using JLD2, CSV, DataFrames, Statistics, Distributions
+using JLD2, CSV, DataFrames, Statistics
 
 dir = get(ENV, "NOISY_BIAS_OUTPUT", joinpath(@__DIR__, "results"))
+signed_effects = ARGS == ["signed"]
+isempty(ARGS) || signed_effects || error("Expected no argument or signed")
+signed_effects && (dir = joinpath(dir, "signed"))
 files = filter(endswith(".jld2"), readdir(dir; join = true))
 
 rows = NamedTuple[]
 for f in files
-    r = load(f)
-    for (method, m) in r["results"]
-        push!(rows, (; gamma = r["γ"], seed = r["seed"], method = String(method), m...))
+    γ, seed, results = load(f, "γ", "seed", "results")
+    for (method, m) in results
+        push!(rows, (; gamma = γ, seed, method = String(method), m...))
     end
 end
 df = DataFrame(rows)
@@ -22,7 +24,9 @@ summary = combine(groupby(df, [:gamma, :method]), nrow => :n_seeds,
                   [m => se => Symbol(m, :_se) for m in metrics]...)
 sort!(summary, [:method, :gamma])
 
-CSV.write(joinpath(@__DIR__, "aggregated_results.csv"), summary)
+out = signed_effects ? dir : @__DIR__
+signed_effects && CSV.write(joinpath(out, "by_seed.csv"), df)
+CSV.write(joinpath(out, "aggregated_results.csv"), summary)
 show(summary[:, [:method, :gamma, :n_seeds, :Uniformity_Pval_mean, :Power_Pval_mean,
-                 :FDP_BH_mean, :Power_BH_mean]]; allrows = true)
+                 :FDP_BH_mean, :Power_BH_mean]]; allrows = true, allcols = true)
 println()

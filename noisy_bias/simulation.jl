@@ -1,31 +1,41 @@
 # Simulation for inference with a noisy estimate of bias (Section 4.3).
 #
-#   julia --project=. noisy_bias/simulation.jl TASK_ID
+#   julia --project=. noisy_bias/simulation.jl TASK_ID [signed]
 #
-# TASK_ID ∈ 1:500 indexes (γ, seed) with γ varying fastest. Results are written to
-# noisy_bias/results/bias_TASK_ID.jld2 (or to $NOISY_BIAS_OUTPUT if set). For a quick check,
-# NOISY_BIAS_SWEEPS=1000 shortens both the burn-in and the retained MCMC sweeps.
+# γ varies fastest. The signed design has four values of γ per seed (tasks 1:400)
+# and writes to results/signed/. The original design has five (tasks 1:500).
 
 task_id = parse(Int, ARGS[1])
+signed_effects = ARGS[2:end] == ["signed"]
+length(ARGS) == 1 || signed_effects || error("Expected TASK_ID [signed]")
 
 using JLD2
 include(joinpath(@__DIR__, "methods.jl"))
 
 VERSION == v"1.10.14" || error("Use Julia 1.10.14 for this study")
 
-const G = MixtureModel([Normal(0, 0.2), Normal(0.8, 0.2)], [0.7, 0.3])
-const γs = (0.92, 0.96, 0.98, 0.99, 0.995)   # 1 - γ = 0.08, 0.04, 0.02, 0.01, 0.005
+if signed_effects
+    G = MixtureModel([Normal(0, 0.5), Normal(1.6, 0.5)], [0.7, 0.3])
+    γs = (0.92, 0.96, 0.98, 0.99)
+    μ_alt = 2.0
+else
+    G = MixtureModel([Normal(0, 0.2), Normal(0.8, 0.2)], [0.7, 0.3])
+    γs = (0.92, 0.96, 0.98, 0.99, 0.995)
+    μ_alt = 1.25
+end
 const seeds = 1:100
-const n, π1, μ_alt = 10_000, 0.1, 1.25
+const n, π1 = 10_000, 0.1
 const sweeps = parse(Int, get(ENV, "NOISY_BIAS_SWEEPS", "100000"))
 const burnin, samples = sweeps, sweeps
 
 γ, seed = collect(Iterators.product(γs, seeds))[task_id]
-output = mkpath(get(ENV, "NOISY_BIAS_OUTPUT", joinpath(@__DIR__, "results")))
+output = get(ENV, "NOISY_BIAS_OUTPUT", joinpath(@__DIR__, "results"))
+signed_effects && (output = joinpath(output, "signed"))
+mkpath(output)
 store = joinpath(output, "bias_$(task_id).jld2")
 isfile(store) && exit(0)
 
-d = simulate(Xoshiro(10_000 + seed), G, γ; n, π1, μ_alt)
+d = simulate(Xoshiro(10_000 + seed), G, γ; n, π1, μ_alt, signed_effects)
 
 pvalues = Dict{Symbol,Vector{Float64}}()
 timings = Dict{Symbol,Float64}()
@@ -47,7 +57,7 @@ end
 
 results = Dict(method => evaluate(p, d.is_alt) for (method, p) in pvalues)
 
-jldsave(store * ".next"; results, pvalues, data = (; d.Y0, d.Y1, d.b), is_alt = d.is_alt,
+jldsave(store * ".next"; results, pvalues, data = (; d.Y0, d.Y1, d.b, d.μ), is_alt = d.is_alt,
         diagnostics, timings, γ, σ1 = d.σ1, seed, G, n, π1, μ_alt, burnin, samples, npmle_spacing,
         task_id, julia_version = VERSION)
 mv(store * ".next", store)

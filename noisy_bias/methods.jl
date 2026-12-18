@@ -17,15 +17,17 @@ const σ0 = 1.0
 
 σ1_from_γ(γ) = σ0 * sqrt(1 - γ^2) / γ
 
-function simulate(rng, G, γ; n, π1, μ_alt)
+function simulate(rng, G, γ; n, π1, μ_alt, signed_effects = false)
     σ1 = σ1_from_γ(γ)
+    n1 = round(Int, π1 * n)
     is_alt = falses(n)
-    is_alt[1:round(Int, π1 * n)] .= true
+    is_alt[1:n1] .= true
     μ = ifelse.(is_alt, μ_alt, 0.0)
+    signed_effects && (μ[1:div(n1, 2)] .*= -1)
     b = rand(rng, G, n)
     Y0 = b .+ σ0 .* randn(rng, n)
     Y1 = μ .+ b .+ σ1 .* randn(rng, n)
-    (; Y0, Y1, b, is_alt, σ1)
+    (; Y0, Y1, b, μ, is_alt, σ1)
 end
 
 # P(|X| ≥ |t|) for X ~ N(m, v): the oracle p-value function of the paper at b = m when v = σ1².
@@ -88,7 +90,16 @@ function npmle_prior(Y0)
     fine = range(lo, hi; length = ceil(Int, (hi - lo) / npmle_spacing) + 1)
     coarse = range(lo, hi; length = 300)
     Zs = NormalSample.(Y0, σ0)
-    fits = [_npmle(Zs, grid) for grid in (fine, coarse)]
+    fits = map((fine, coarse)) do grid
+        try
+            _npmle(Zs, grid)
+        catch err
+            err isa String && startswith(err, "Status not optimal:") || rethrow()
+            @warn "NPMLE failed on the $(length(grid))-point grid" err
+            (nothing, -Inf)
+        end
+    end
+    all(isnothing ∘ first, fits) && error("Both NPMLE fits failed")
     first(fits[argmax(last.(fits))])
 end
 
