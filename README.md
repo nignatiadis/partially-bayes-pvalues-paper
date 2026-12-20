@@ -1,37 +1,37 @@
 # Partially Bayes p-values for large-scale inference
 
-Nikolaos Ignatiadis and Li Ma
+Reproduction code for the working paper "Partially Bayes p-values for large-scale inference"
 
-Run the commands below from the root of the repository. The analyses write CSV files to
-`results/`. The figures read these files. The small tables in `reference/` give the
-values from the paper for comparison.
+## Authors
+
+- Nikolaos Ignatiadis (ignat@uchicago.edu)
+- Li Ma (li.ma@uchicago.edu)
+
+## Abstract
+
+We seek to conduct statistical inference for a large collection of primary parameters, each with its own nuisance parameters. Our approach is partially Bayesian, in that we treat the primary parameters as fixed while we model the nuisance parameters as random and drawn from an unknown distribution which we endow with a nonparametric prior. We compute partially Bayes p-values by conditioning on nuisance parameter statistics, that is, statistics that are ancillary for the primary parameters and informative about the nuisance parameters. The proposed p-values have a Bayesian interpretation as tail areas computed with respect to the posterior distribution of the nuisance parameters. Similarly to the conditional predictive p-values of Bayarri and Berger, the partially Bayes p-values avoid double use of the data (unlike posterior predictive p-values). A key ingredient of our approach is that we model nuisance parameters hierarchically across problems. The sharing of information across problems leads to improved calibration.
+
+We illustrate the proposed partially Bayes p-values in two applications, the normal means problem with unknown variances and a location-scale model with unknown distribution shape. We model the scales via Dirichlet processes in both examples and the distribution shape via Pólya trees in the second. Our proposed partially Bayes p-values increase power and calibration compared to purely frequentist alternatives.
+
+**Keywords:** Nuisance parameters, Bayesian nonparametrics, compound p-values, Dirichlet process mixture models, Pólya trees
 
 ## Setup
 
-We used Julia 1.10.14. The main project pins [EmpirikosBNP.jl](https://github.com/nignatiadis/EmpirikosBNP.jl),
-which implements the samplers. The plotting packages have their own project in `figures/`.
+We used Julia 1.10.14. Run the following commands from the root of the repository.
+On Midway, we first loaded R with `module load R/4.4.1`. SENS requires the R package
+`HDInterval` and fitting the NPMLE requires a MOSEK license.
 
-On the cluster, make R available before installing the Julia packages. We used
-`module load R/4.4.1` on Midway. SENS uses the R package `HDInterval`. The NPMLE
-fits require a MOSEK license.
-
-```sh
-julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia --project=. simulations/test.jl
+```julia
+using Pkg
+Pkg.activate(".")
+Pkg.instantiate()  # installs exact versions from Manifest.toml
 ```
 
-## Simulations
+Key dependencies include `Empirikos`, `EmpirikosBNP`, `Distributions`, `JLD2`, `CSV`, `DataFrames`, `PGFPlotsX`, and `MultipleTesting`.
 
-Each command submits the replicates and a job to summarize them. The Slurm account and
-partition in the two submission scripts are those we used on Midway. Change them for
-your cluster. On Midway submit the location study on its own, as the array and its
-summary use 999 of the 1,000 job slots.
+**The bulk of algorithm implementation has been done in the `EmpirikosBNP` package, available at https://github.com/nignatiadis/EmpirikosBNP.jl/.**
 
-```sh
-bash simulations/submit.sh location
-bash simulations/submit.sh bias
-bash simulations/submit.sh median
-```
+## Reproducing the Simulations
 
 | Study | Script | Results | Paper |
 |---|---|---|---|
@@ -39,53 +39,66 @@ bash simulations/submit.sh median
 | Noisy estimate of bias | [bias.jl](simulations/bias.jl) | `bias.csv` | Figure 6 |
 | Medians | [location.jl](simulations/location.jl) | `median.csv`, `density_median.csv` | Supplement J.1 and Figure S1 |
 
-To inspect a single replicate, run e.g. `julia --project=. simulations/location.jl location 1`.
-The individual p-values and `by_seed.csv` are in `runs/<study>/`. The density plots use
-the first replicate. For Figure 5 we use the heteroscedastic setting.
+### Running simulations
 
-We used 100 replicates per setting. In the location study the NPMLE reached the
-iteration limit for tasks 359 and 990. We omit these two data sets for all methods,
-leaving 99 replicates for each variance distribution at ξ = 3. Figure 4 uses the
-Normal PB curve for the joint EPB and Normal PB legend entry. Both are in `location.csv`.
+**One replicate locally**
 
-## Palmieri et al.
-
-```sh
-bash data_applications/palmieri/submit.sh
-bash data_applications/palmieri/submit.sh --flip
+```bash
+julia --project=. simulations/location.jl location 1
 ```
 
-Both commands start from [palmieri_pairwise.csv](data_applications/palmieri/palmieri_pairwise.csv),
-with 16,125 rows and 12 paired differences. To reconstruct this input from E-MTAB-2967,
-see [palmieri_preprocessing.R](data_applications/palmieri/palmieri_preprocessing.R).
-Run it from its directory with the Bioconductor workflow `maEndToEnd` and `readr` installed.
-It excludes patients 2826, 3262 and 3332 and keeps transcript clusters with a single
-distinct gene symbol.
+**Full simulations on a SLURM cluster**
 
-Each command submits four chains. To accommodate the 28-hour wall time, two consecutive
-jobs run each chain. The second reads the state of the first, including the random
-number generator. The scripts schedule the remaining calculations automatically.
+The submission scripts specify the account and partition we used on Midway.
+On Midway, submit the location simulation separately since it uses 999 of the
+1,000 job slots.
 
-* [run_chains.jl](data_applications/palmieri/run_chains.jl) fits Normal PB and then
-  Pólya PB. Each Pólya chain has 100,000 burn-in and 1,000,000 retained sweeps.
-* [pvalues.jl](data_applications/palmieri/pvalues.jl) averages conditional tail
-  probabilities every 100th sweep for the 400 genes with the smallest counting p-values.
-  The other genes keep their counting estimates.
-* [boundary.jl](data_applications/palmieri/boundary.jl) estimates both curves in Figure 7a.
-  [diagnostics.jl](data_applications/palmieri/diagnostics.jl) gives the intervals in Figure 7b
-  and the diagnostic table in Supplement J.3.
+```bash
+bash simulations/submit.sh location
+bash simulations/submit.sh bias
+bash simulations/submit.sh median
+```
 
-At 0.001 the t-test, Normal PB and Pólya PB yield 54, 109 and 129 discoveries,
-respectively, and 10, 15 and 20 after sign flipping. The gene-level diagnostics
-are in `runs/palmieri/diagnostics_by_gene.csv`.
+To test the samplers locally, run `julia --project=. simulations/test.jl`.
 
-## Sham experiments
+### Analyzing results
 
-The data and Stan model are in [Slamming-the-sham](data_applications/Slamming-the-sham).
-We used R 4.5.1 and rstan 2.32.7. The script uses four cores. It averages over all
-two million post-warmup draws and keeps every 500th draw for the boxplots.
+Each submission runs [summarize.jl](simulations/summarize.jl) once all replicates
+have finished. The results for each replicate are in `runs/<study>/by_seed.csv`.
+The averages are in `results/` and the corresponding values from the paper are in
+`reference/`.
 
-```sh
+We used 100 replicates per setting (99 for each variance distribution at ξ = 3
+since the NPMLE reached the iteration limit for tasks 359 and 990). We omit these
+two data sets for all methods.
+
+The curve labeled “EPB & Normal PB” in Figure 4 is that of Normal PB. We report
+both in `location.csv`. Figures 5 and S1 use the first replicate of the
+heteroscedastic location and median simulations, respectively.
+
+## Data Applications
+
+### Palmieri microarray analysis
+
+```bash
+bash data_applications/palmieri/submit.sh         # Figures 2 and 7 and Supplement J.3
+bash data_applications/palmieri/submit.sh --flip  # Figure S2
+```
+
+Each command submits four chains and the jobs to analyze them. Both analyses use
+[palmieri_pairwise.csv](data_applications/palmieri/palmieri_pairwise.csv).
+To reproduce this file from E-MTAB-2967, run
+[palmieri_preprocessing.R](data_applications/palmieri/palmieri_preprocessing.R)
+from its directory with `maEndToEnd` and `readr` installed.
+
+At 0.001 we obtained 54, 109 and 129 discoveries for the t-test, Normal PB and
+Pólya PB, respectively (10, 15 and 20 after sign flipping).
+
+### Slamming-the-sham chicken experiment
+
+For Figure 8 and Supplement J.4 we used R 4.5.1 and rstan 2.32.7.
+
+```bash
 (cd data_applications/Slamming-the-sham && Rscript chickens.R)
 ```
 
