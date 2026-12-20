@@ -1,0 +1,67 @@
+\documentclass[tikz]{standalone}
+\usepackage{mathtools}
+% Node styles and colors as in Figure 1.
+\definecolor{testfill}{RGB}{255,175,0}
+\definecolor{ancillaryfill}{RGB}{202,202,255}
+\tikzset{
+  diagram/.style={x=1bp,y=1bp,>=stealth,inner sep=0pt,line width=.58pt},
+  prior/.style={draw,rounded corners=2bp,minimum height=18bp,inner xsep=5bp,
+                fill=blue!7,font=\small},
+  latent/.style={draw,circle,minimum size=21.5bp,fill=white},
+  shared/.style={latent,fill=blue!6},
+  observed/.style={latent,fill=#1},
+  fixed/.style={draw,dashed,rounded corners=1.6bp,minimum width=26bp,
+                minimum height=15bp,fill=blue!4},
+  plate/.style={rounded corners=4bp,draw=gray!65,fill=gray!5},
+  index/.style={font=\scriptsize,anchor=south east},
+  flow/.style={->,shorten >=.5bp,shorten <=.5bp},
+  note/.style={font=\scriptsize,text=black!75}
+}
+
+\begin{document}
+\begin{tikzpicture}[diagram]
+\useasboundingbox (0,0) rectangle (396,78);
+
+\node[prior,minimum width=63bp] (PT) at (33,59) {$\mathrm{SymmPT}$};
+\node[prior,minimum width=63bp] (DP) at (33,25) {$\mathrm{DP}$};
+\node[shared] (W) at (106,59) {$W$};
+\node[shared] (G) at (106,25) {$G^\Sigma$};
+
+\begin{scope}[yshift=7bp]
+\node[observed=ancillaryfill,minimum size=4.2bp] at (5,0) {};
+\node[observed=testfill,minimum size=4.2bp] at (11,0) {};
+\node[note,anchor=west] at (16,0) {observed};
+\node[fixed,minimum width=8bp,minimum height=4.7bp,dash pattern=on 1.6bp off 1bp,rounded corners=1bp] at (60,0) {};
+\node[note,anchor=west] at (68,0) {fixed parameter};
+\end{scope}
+
+\draw[plate] (129,1) rectangle (394,77);
+\node[index,anchor=south west] at (134,5) {$i=1,\dotsc,n$};
+\node[latent] (S) at (173,25) {$\sigma_i^2$};
+\node[latent] (Wi) at (173,59) {$W_i$};
+\node[fixed] (M) at (233.5,25) {$\mu_i$};
+
+\draw[plate,fill=white] (196,36) rectangle (271,73.5);
+\node[index] at (246,39.5) {$j=1,\dotsc,K$};
+\node[latent] (E) at (251,59) {$\varepsilon_{ij}$};
+\node[observed=ancillaryfill] (U) at (304,59) {$U_i$};
+\node[observed=testfill] (T) at (304,25) {$T_i$};
+
+\begin{scope}[font=\small,anchor=base west]
+\node at (319,56.75) {$= (\varepsilon_{ij}-\bar{\varepsilon}_i)_{j=1}^K$};
+\node at (319,42.75) {$= (Z_{ij}-\bar{Z}_i)_{j=1}^K$};
+\node at (319,22.75) {$= \mu_i+\bar{\varepsilon}_i$};
+\node at (319,8.75)  {$= \bar{Z}_i$};
+\end{scope}
+
+\draw[flow] (PT) -- node[note,above=2bp] {prior} (W);
+\draw[flow] (DP) -- node[note,above=2bp] {prior} (G);
+\draw[flow] (G) -- node[note,above=2bp,pos=.64] {$\overset{\mathrm{iid}}{\sim}G^\Sigma$} (S);
+\draw[flow] (W) -- (Wi);
+\draw[flow] (S) -- (Wi);
+\draw[flow] (Wi) -- node[note,above=1.8bp,pos=.60] {$\overset{\mathrm{iid}}{\sim} W_i$} (E);
+\draw[flow] (E) -- (U);
+\draw[flow] (E) -- (T);
+\draw[flow] (M) -- (T);
+\end{tikzpicture}
+\end{document}

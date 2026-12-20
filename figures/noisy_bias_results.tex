@@ -1,0 +1,82 @@
+\documentclass[border=1.2pt]{standalone}
+\usepackage{amsmath,amssymb,pgfplots,pgfplotstable}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{plotmarks}
+\definecolor{normal}{RGB}{0,114,189}
+\definecolor{dp}{RGB}{0,145,122}
+\definecolor{dpgm}{RGB}{217,83,25}
+\definecolor{scalefill}{RGB}{246,194,36}
+\definecolor{ochre}{RGB}{116,80,0}
+\definecolor{goracle}{RGB}{38,55,68}
+\definecolor{sham}{RGB}{126,47,142}
+\definecolor{npmle}{RGB}{81,128,24}
+\newcommand{\tickfont}{\fontsize{10}{11}\selectfont}
+\newcommand{\labfont}{\fontsize{12}{13}\selectfont}
+\newcommand{\keyfont}{\fontsize{12}{13}\selectfont}
+
+\tikzset{
+ normal_hb point/.style={only marks,mark=o,mark size=2.35pt,mark options={solid,draw=normal,line width=1.02pt}},
+ dp point/.style={only marks,mark=triangle*,mark size=2.76pt,mark options={solid,rotate=180,draw=dp,fill=dp,line width=.3pt}},
+ dpgm point/.style={only marks,mark=square*,mark size=2pt,mark options={solid,fill=dpgm,draw=dpgm,line width=.44pt}},
+ oracle_b point/.style={only marks,mark=diamond*,mark size=2.78pt,mark options={solid,fill=scalefill,draw=ochre,line width=.66pt}},
+ oracle_G point/.style={only marks,mark=*,mark size=2.30pt,mark options={solid,fill=goracle,draw=white,line width=.42pt}},
+ sham point/.style={only marks,mark=triangle*,mark size=2.76pt,mark options={solid,fill=sham,draw=sham,line width=.3pt}},
+ npmle point/.style={only marks,mark=star,mark size=3.60pt,mark options={solid,draw=npmle,line width=1.04pt}}
+}
+\pgfplotsset{panel/.style={
+    scale only axis,anchor=south west,width=156pt,height=161pt,xmin=-.50,xmax=3.50,ymin=0,clip=false,
+    xtick={0,1,2,3},xtick style={draw=none},xticklabels={0.08,0.04,0.02,0.01},
+    tick label style={font=\tickfont,inner sep=1.8pt},tick align=inside,
+    major tick length=3.6pt,major tick style={black,line width=.5pt},
+    axis line style={black,line width=.67pt},major grid style={gray!50,dotted,line width=.4pt},ymajorgrids,
+    extra description/.code={\foreach \u in {.25,.5,.75}{%
+      \draw[black!25,line width=.6pt] (axis description cs:\u,0) -- (axis description cs:\u,1);}},
+    scaled ticks=false,xticklabel style={font=\tickfont,yshift=-1pt},xlabel={$1-\gamma$},
+    xlabel style={font=\labfont,at={(axis description cs:.5,0)},below,yshift=-14.5pt,inner sep=0pt},
+    ylabel style={font=\labfont,inner sep=0pt},y tick label style={/pgf/number format/fixed}
+},power/.style={ymax=.875,ytick={0,.1,...,.8}}}
+\pgfplotstableread[col sep=comma]{../results/bias.csv}\results
+% The four values of 1-gamma halve at each step.
+\newcommand{\series}[3]{%
+  \addplot[forget plot,#2 point,xshift=#3pt,filter discard warning=false,
+    x filter/.code={\pgfplotstablegetelem{\coordindex}{method}\of\results
+      \ifnum\pdfstrcmp{\pgfplotsretval}{#2}=0\else\def\pgfmathresult{}\fi}]
+    table[x expr={ln(0.08/(1-\thisrow{gamma}))/ln(2)},y=#1] {\results};}
+\newcommand{\points}[1]{%
+  \series{#1}{normal_hb}{-14}
+  \series{#1}{dp}{-9.5}
+  \series{#1}{dpgm}{-5}
+  \series{#1}{oracle_G}{0}
+  \series{#1}{oracle_b}{5}
+  \series{#1}{sham}{9.5}
+  \series{#1}{npmle}{14}}
+\newcommand{\key}[3]{%
+  \draw[#2 point] plot coordinates {(#1,-44)};
+  \node[anchor=west,inner sep=0pt,font=\keyfont] at (#1+8,-44) {#3};}
+\begin{document}
+\begin{tikzpicture}[x=1pt,y=1pt]
+\begin{axis}[panel,at={(49pt,0pt)},ymax=.0325,ytick={0,.005,...,.030},
+  yticklabels={0,0.005,0.010,0.015,0.020,0.025,0.030},ylabel={$\mathbb{P}[P_i\leq 0.01\mid\theta_i=0]$}]
+  \addplot[black!60,dashed,line width=.95pt] coordinates {(-.5,.01)(3.5,.01)};
+  \points{typeI}
+\end{axis}
+\begin{axis}[panel,power,at={(248pt,0pt)},ylabel={$\mathrm{Power}[P_i\leq 0.01]$}]
+  \points{power}
+\end{axis}
+\begin{axis}[panel,at={(451pt,0pt)},ymax=.325,ytick={0,.05,...,.30},
+  yticklabels={0,0.05,0.10,0.15,0.20,0.25,0.30},ylabel={$\mathrm{FDR}[\mathrm{BH}]$}]
+  \addplot[black!60,dashed,line width=.95pt] coordinates {(-.5,.1)(3.5,.1)};
+  \points{FDR}
+\end{axis}
+\begin{axis}[panel,power,at={(649pt,0pt)},ylabel={$\mathrm{Power}[\mathrm{BH}]$}]
+  \points{powerBH}
+\end{axis}
+\key{26}{normal_hb}{Normal PB}
+\key{144}{dp}{DP PB}
+\key{234}{dpgm}{DPGM PB}
+\key{347}{oracle_G}{Oracle ($G$)}
+\key{452}{oracle_b}{Oracle ($b_i$)}
+\key{566}{sham}{Debiased}
+\key{692}{npmle}{EPB (NPMLE)}
+\end{tikzpicture}
+\end{document}

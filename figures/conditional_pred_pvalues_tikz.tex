@@ -1,0 +1,104 @@
+\documentclass[tikz]{standalone}
+\usepackage{mathtools}
+\usetikzlibrary{arrows.meta}
+
+% The two panels together span the 5.5 inch text width of the manuscript.
+\definecolor{datafill}{RGB}{255,147,135}
+\definecolor{testfill}{RGB}{255,175,0}
+\definecolor{ancillaryfill}{RGB}{202,202,255}
+\definecolor{ancillarytext}{RGB}{85,85,178}
+\definecolor{pvaluefill}{RGB}{106,219,61}
+\tikzset{
+  diagram/.style={x=1bp,y=1bp,>=stealth,inner sep=0pt,line width=.58pt},
+  title/.style={font=\normalsize,anchor=base west,outer sep=0pt},
+  latent/.style={draw,circle,minimum size=21bp,fill=white},
+  observed/.style={latent,fill=#1},
+  fixed/.style={draw,dashed,rounded corners=1.6bp,minimum width=24bp,
+                minimum height=14bp,fill=blue!4},
+  flow/.style={->,shorten >=.45bp,shorten <=.35bp},
+  note/.style={font=\scriptsize,text=black!75,align=center},
+  learnnote/.style={font=\scriptsize,align=center,text=ancillarytext},
+  stagenumber/.style={circle,draw,minimum size=12bp,font=\sffamily\footnotesize},
+  labeltext/.style={font=\sffamily\scriptsize,align=center},
+  column/.style={rounded corners=2.8bp,fill=#1},
+  highlight/.style={rounded corners=1.6bp,fill=#1,inner sep=1.3bp},
+  compute/.style={-{Triangle[length=3.6bp,width=3.7bp]},line width=.85bp},
+  legend/.style={font=\sffamily\fontsize{6}{7.7}\selectfont,align=center}
+}
+
+\begin{document}
+\begin{tikzpicture}[diagram]
+\useasboundingbox (0,0) rectangle (396,167);
+
+% Adapted from Li Ma's slide 10.
+\node[title] at (1,158.5) {a)};
+\node[observed=ancillaryfill,minimum size=4.2bp] at (5.5,15.5) {};
+\node[observed=testfill,minimum size=4.2bp] at (11.5,15.5) {};
+\node[note,anchor=west] at (17,15.5) {observed};
+\node[fixed,minimum width=7bp,minimum height=4.2bp] at (8.5,4.5) {};
+\node[note,anchor=west] at (17,4.5) {fixed parameter};
+\node[draw,rounded corners=2bp,minimum width=25bp,minimum height=15bp,
+      fill=blue!7] (Pi) at (17.5,143) {$\Pi$};
+\node[latent,fill=blue!6] (G) at (17.5,115) {$G$};
+
+\draw[rounded corners=4bp,draw=gray!65,fill=gray!5]
+  (1,25) rectangle (71,99);
+\node[font=\scriptsize,anchor=south east] at (67,28) {$i=1,\dotsc,n$};
+\node[latent]   (nu)    at (17.5,78) {$\nu_i$};
+\node[fixed]    (theta) at (54,78) {$\theta_i$};
+\node[observed=ancillaryfill] (U)     at (17.5,48) {$U_i$};
+\node[observed=testfill] (T)     at (54,48) {$T_i$};
+
+\draw[flow] (Pi) -- (G);
+\node[note,anchor=west] at (20.5,130) {prior};
+\draw[flow] (G) -- node[note,right=3bp,pos=.68]
+  {$\overset{\mathrm{iid}}{\sim}G$} (nu);
+\draw[flow] (nu) -- (U);
+\draw[flow] (nu) -- (T);
+\draw[flow] (theta) -- (T);
+\draw[flow] (U) -- (T);
+
+\begin{scope}[xshift=79bp]
+\node[title] at (6,158.5) {b)};
+\tikzset{every node/.append style={scale=1.09}}
+\foreach \k/\x in {1/50,2/165.5,3/277}
+  \node[stagenumber] at (\x,143) {\k};
+\node[labeltext] at (50,128) {Data summarization};
+\node[labeltext] at (165.5,123.5) {Partially Bayesian updating:\\Conditional predictive distribution};
+\node[labeltext] at (277,123.5) {Evaluation at\\observed tail area};
+
+\foreach \x/\w/\shade in {18/12/datafill,54.5/11.5/testfill,82/11.5/ancillaryfill,
+                         250/13/pvaluefill}
+  \fill[column=\shade] (\x-\w,28) rectangle (\x+\w,109);
+\foreach \i/\y in {1/97,2/77,n/40} {
+  \node at (18,\y) {$\mathcal{D}_{\i}$};
+  \draw[compute] (32,\y) -- (41,\y);
+  \node at (54.5,\y) {$T_{\i}$};
+  \node at (82,\y) {$U_{\i}$};
+  \node at (250,\y) {$P_{\i}^{\mathrm{PB}}$};
+  \node at (271,\y) {$\coloneqq$};
+  \node[highlight=ancillaryfill] at (285,\y) {$\mathrm{P}_{\i}$};
+  \node[highlight=testfill] at (305,\y) {$T_{\i}$};
+  \node at (295,\y) {$(\vphantom{T_{\i}}$};
+  \node at (315,\y) {$\vphantom{T_{\i}})$};
+}
+\foreach \x in {18,54.5,82,250}
+  \node at (\x,62) {$\vdots$};
+
+\setlength{\fboxsep}{1.2bp}
+\draw[compute] (89,69) -- (114,69);
+\draw[compute] (211,69) -- (235,69);
+\node[anchor=west,font=\footnotesize] at (117,69)
+  {$\colorbox{ancillaryfill}{$\mathrm{P}_i(\bullet)$}\coloneqq$};
+\node[font=\scriptsize,scale=1.07] at (165.5,54)
+  {$\Pi\bigl(\lvert T_i'\rvert \geq \lvert\,\bullet\,\rvert
+     \,\bigm\vert\, \colorbox{ancillaryfill}{$U_1,U_2,\dotsc,U_n$}\bigr)$};
+\node[learnnote] at (165.5,30) {(learn about $G$\\from $U_1,\dotsc,U_n$)};
+
+\node[legend] at (18,14) {full\\per-unit\\data};
+\node[legend] at (52,14) {primary\\test\\statistic};
+\node[legend] at (85,14) {nuisance\\parameter\\statistic};
+\node[legend] at (250,14) {Partially\\Bayes\\p-value};
+\end{scope}
+\end{tikzpicture}
+\end{document}

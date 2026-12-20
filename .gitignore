@@ -1,0 +1,16 @@
+.DS_Store
+.Rhistory
+*.rds
+*.jld2
+*.pid
+*.next
+*.log
+slurm-*.out
+/figures/*.pdf
+/figures/*.aux
+/figures/*.csv
+/figures/*.dat
+/runs/
+/data_applications/palmieri/output/
+/data_applications/palmieri/palmieri_data/
+/results/

@@ -1,10 +1,12 @@
-# Fig. 5a. Regress the conditional tail probabilities on S², then invert at 0.001.
+# Figure 7a. Regress the conditional tail probabilities on S², then invert at 0.001.
 using EmpirikosBNP, Empirikos, Distributions, StaticArrays, JLD2, QuadGK
 using Statistics, MultipleTesting, CSV, DataFrames
 
-const DIR = get(ENV, "PALMIERI_DIR", joinpath(@__DIR__, "output", "chains_202612"))
+const DIR = "runs/palmieri"
+const BLOCK = 100_000
+const STEP = 10  # every 500th sweep (every tenth saved draw)
 const grid = exp.(range(log(0.025), log(8), length=1601))
-part(id) = joinpath(DIR, "boundary_$(SKIP)_$(STOP)_$(STEP)_$id.jld2")
+part(id) = joinpath(DIR, "boundary_$id.jld2")
 
 # In units of the tree scale, the density on each leaf is proportional to
 # (1 + x²/6)^(-9/2) times the leaf probability (variance-standardized t₈ base).
@@ -48,14 +50,13 @@ function run_part(id)
     chain = joinpath(DIR, "chain_$(cld(id, 10))")
     data, prior = load(joinpath(chain, "design.jld2"), "data", "base_polya")
     @assert prior.symmetrized && prior.J == 8 && Empirikos.unfold(prior.base) == TDist(8)/std(TDist(8))
-    start = SKIP + BLOCK * mod(id-1, 10)
+    start = BLOCK * mod(id-1, 10)
     file = part(id)
     sums, done = isfile(file) ? load(file, "sums", "done") : (zeros(length(grid), length(data.configs)), start)
     for b in done+1000:1000:start+BLOCK
-        draws, trees, A, V = load(joinpath(chain, "polya", "draws_$b.jld2"),
-            "draws", "trees", "assignments", "component_variances")
-        @assert draws == b-950:50:b
-        for j in STEP:STEP:length(draws)
+        trees, A, V = load(joinpath(chain, "polya", "draws_$b.jld2"),
+            "trees", "assignments", "component_variances")
+        for j in STEP:STEP:size(A, 2)
             layers = [trees.branches[2^l-1:2^(l+1)-2, j] for l in 1:prior.J]
             weights = 2^prior.J .* exp.(EmpirikosBNP.PolyaTree(prior, layers).log_leaf_probs)
             Threads.@threads :static for i in eachindex(data.configs)
@@ -85,22 +86,14 @@ end
 
 function combine()
     vars = sample_variances()
-    # Compare the curves from chains 1–2 and 3–4 before pooling all four.
-    p12 = zeros(length(grid), length(vars))
-    p34 = zero(p12)
+    p = zeros(length(grid), length(vars))
     for id in 1:40
         sums, done = load(part(id), "sums", "done")
-        @assert done == SKIP + BLOCK * mod1(id, 10)
-        p = id <= 20 ? p12 : p34
+        @assert done == BLOCK * mod1(id, 10)
         p .+= sums
     end
-    B = 2 * (STOP - SKIP) ÷ (50 * STEP)
-    p12 ./= B
-    p34 ./= B
-    t12, t34 = fit_boundary(vars, p12), fit_boundary(vars, p34)
-    println("Chains 1–2 vs. 3–4: median, 95th percentile and maximum absolute difference in cutoffs ",
-        quantile(abs.(t12 .- t34), [0.5, 0.95, 1.0]))
-    save_boundary("boundary.csv", vars, (p12 .+ p34) ./ 2)
+    B = 40 * BLOCK ÷ (50 * STEP)
+    save_boundary("boundary.csv", vars, p ./ B)
 end
 
 # Normal PB. At each draw, compute the tail areas once per cluster.
@@ -142,23 +135,14 @@ end
 
 function save_boundary(file, vars, p)
     boundary = fit_boundary(vars, p)
-    CSV.write(joinpath(DIR, file), (; vars, quantile=cutoff.(eachcol(p)), boundary))
+    CSV.write(joinpath(DIR, file), (; vars, boundary))
 end
 
-task = first(ARGS)
+task = only(ARGS)
 if task == "normal"
     normal_boundary()
+elseif task == "combine"
+    combine()
 else
-    # An explicit stride through the saved draws lets us start before rb_chains.jl finishes.
-    const SKIP, STOP, STEP = if length(ARGS) == 2
-        retained = [only(CSV.File(joinpath(DIR, "chain_$c", "polya", "summary.csv"))).retained for c in 1:4]
-        @assert allequal(retained)
-        (0, first(retained), ARGS[2] == "all" ? 1 : parse(Int, ARGS[2]))
-    else
-        load(joinpath(DIR, "rb_chains.jld2"), "SKIP", "cutoff", "STEP")
-    end
-    const BLOCK = (STOP - SKIP) ÷ 10
-    @assert 0 <= SKIP < STOP && SKIP % 1000 == 0 && (STOP - SKIP) % 10_000 == 0
-    @assert STEP > 0 && 20 % STEP == 0
-    task == "combine" ? combine() : run_part(parse(Int, task))
+    run_part(parse(Int, task))
 end

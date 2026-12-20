@@ -1,104 +1,105 @@
-# Partially Bayes p-values for large scale inference
+# Partially Bayes p-values for large-scale inference
 
-Reproduction code for the working paper "Partially Bayes p-values for large scale inference"
+Nikolaos Ignatiadis and Li Ma
 
-## Authors
-
-- Nikolaos Ignatiadis (ignat@uchicago.edu)
-- Li Ma (li.ma@uchicago.edu)
-
-## Abstract
-
-We seek to conduct statistical inference for a large collection of primary parameters, each with its own nuisance parameters. Our approach is partially Bayesian, in that we treat the primary parameters as fixed while we model the nuisance parameters as random and drawn from an unknown distribution which we endow with a nonparametric prior. We compute partially Bayes p-values by conditioning on nuisance parameter statistics, that is, statistics that are ancillary for the primary parameters and informative about the nuisance parameters. The proposed p-values have a Bayesian interpretation as tail areas computed with respect to the posterior distribution of the nuisance parameters. Similarly to the conditional predictive p-values of Bayarri and Berger, the partially Bayes p-values avoid double use of the data (unlike posterior predictive p-values). A key ingredient of our approach is that we model nuisance parameters hierarchically across problems; the sharing of information across problems leads to improved calibration.
-
-We illustrate the proposed partially Bayes p-values in two applications: the normal means problem with unknown variances and a location-scale model with unknown distribution shape. We model the scales via Dirichlet processes in both examples and the distribution shape via Pólya trees in the second. Our proposed partially Bayes p-values increase power and calibration compared to purely frequentist alternatives.
-
-**Keywords:** Nuisance parameters, Bayesian nonparametrics, compound p-values, Dirichlet process mixture models, Pólya trees
+Run the commands below from the root of the repository. The analyses write CSV files to
+`results/`. The figures read these files. The small tables in `reference/` give the
+values from the paper for comparison.
 
 ## Setup
 
-This project uses Julia with dependencies managed through `Project.toml` and `Manifest.toml`. The `Project.toml` lists the direct dependencies, while `Manifest.toml` locks the exact versions of all packages (including transitive dependencies) to ensure reproducibility.
+We used Julia 1.10.14. The main project pins [EmpirikosBNP.jl](https://github.com/nignatiadis/EmpirikosBNP.jl),
+which implements the samplers. The plotting packages have their own project in `figures/`.
 
-To set up the environment:
+On the cluster, make R available before installing the Julia packages. We used
+`module load R/4.4.1` on Midway. SENS uses the R package `HDInterval`. The NPMLE
+fits require a MOSEK license.
 
-```julia
-using Pkg
-Pkg.activate(".")
-Pkg.instantiate()  # installs exact versions from Manifest.toml
+```sh
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+julia --project=. simulations/test.jl
 ```
 
-Key dependencies include `Empirikos`, `EmpirikosBNP`, `Distributions`, `JLD2`, `CSV`, `DataFrames`, `PGFPlotsX`, and `MultipleTesting`.
+## Simulations
 
-**The bulk of algorithm implementation has been done in the `EmpirikosBNP` package, available at https://github.com/nignatiadis/EmpirikosBNP.jl/.**
+Each command submits the replicates and a job to summarize them. The Slurm account and
+partition in the two submission scripts are those we used on Midway. Change them for
+your cluster. On Midway submit the location study on its own, as the array and its
+summary use 999 of the 1,000 job slots.
 
-## Reproducing the Simulations
-
-The simulations compare four methods: standard t-tests, Neal Algorithm 2 (normal base), Neal Algorithm 8 with Pólya trees, and an oracle that knows the true data-generating distribution.
-
-### Running simulations
-
-The simulation script takes a task ID (1-1000) that determines the parameter combination:
-- 2 variance distributions (Dirac, Uniform)
-- 5 Subbotin parameters (1.0, 1.5, 2.0, 2.5, 3.0)
-- 100 seeds
-
-**To test locally:**
-```bash
-julia simulation.jl 1
+```sh
+bash simulations/submit.sh location
+bash simulations/submit.sh bias
+bash simulations/submit.sh median
 ```
 
-**For full results (on SLURM cluster):**
-```bash
-sbatch simulations.sbatch
+| Study | Script | Results | Paper |
+|---|---|---|---|
+| Symmetric location | [location.jl](simulations/location.jl) | `location.csv`, `density_1.csv` through `density_3.csv` | Figures 4 and 5 |
+| Noisy estimate of bias | [bias.jl](simulations/bias.jl) | `bias.csv` | Figure 6 |
+| Medians | [location.jl](simulations/location.jl) | `median.csv`, `density_median.csv` | Supplement J.1 and Figure S1 |
+
+To inspect a single replicate, run e.g. `julia --project=. simulations/location.jl location 1`.
+The individual p-values and `by_seed.csv` are in `runs/<study>/`. The density plots use
+the first replicate. For Figure 5 we use the heteroscedastic setting.
+
+We used 100 replicates per setting. In the location study the NPMLE reached the
+iteration limit for tasks 359 and 990. We omit these two data sets for all methods,
+leaving 99 replicates for each variance distribution at ξ = 3. Figure 4 uses the
+Normal PB curve for the joint EPB and Normal PB legend entry. Both are in `location.csv`.
+
+## Palmieri et al.
+
+```sh
+bash data_applications/palmieri/submit.sh
+bash data_applications/palmieri/submit.sh --flip
 ```
 
-This submits an array job with 1000 tasks. Each task saves results to `simulation_results/method_res_{task_id}.jld2`.
+Both commands start from [palmieri_pairwise.csv](data_applications/palmieri/palmieri_pairwise.csv),
+with 16,125 rows and 12 paired differences. To reconstruct this input from E-MTAB-2967,
+see [palmieri_preprocessing.R](data_applications/palmieri/palmieri_preprocessing.R).
+Run it from its directory with the Bioconductor workflow `maEndToEnd` and `readr` installed.
+It excludes patients 2826, 3262 and 3332 and keeps transcript clusters with a single
+distinct gene symbol.
 
-### Analyzing results
+Each command submits four chains. To accommodate the 28-hour wall time, two consecutive
+jobs run each chain. The second reads the state of the first, including the random
+number generator. The scripts schedule the remaining calculations automatically.
 
-After simulations complete:
+* [run_chains.jl](data_applications/palmieri/run_chains.jl) fits Normal PB and then
+  Pólya PB. Each Pólya chain has 100,000 burn-in and 1,000,000 retained sweeps.
+* [pvalues.jl](data_applications/palmieri/pvalues.jl) averages conditional tail
+  probabilities every 100th sweep for the 400 genes with the smallest counting p-values.
+  The other genes keep their counting estimates.
+* [boundary.jl](data_applications/palmieri/boundary.jl) estimates both curves in Figure 7a.
+  [diagnostics.jl](data_applications/palmieri/diagnostics.jl) gives the intervals in Figure 7b
+  and the diagnostic table in Supplement J.3.
 
-```bash
-# Aggregate all results into a CSV
-julia analyze_simulations.jl
+At 0.001 the t-test, Normal PB and Pólya PB yield 54, 109 and 129 discoveries,
+respectively, and 10, 15 and 20 after sign flipping. The gene-level diagnostics
+are in `runs/palmieri/diagnostics_by_gene.csv`.
 
-# Generate plots
-julia plot_simulations.jl
-julia plot_simulation_polya.jl
+## Sham experiments
+
+The data and Stan model are in [Slamming-the-sham](data_applications/Slamming-the-sham).
+We used R 4.5.1 and rstan 2.32.7. The script uses four cores. It averages over all
+two million post-warmup draws and keeps every 500th draw for the boxplots.
+
+```sh
+(cd data_applications/Slamming-the-sham && Rscript chickens.R)
 ```
 
-The `analyze_simulations.jl` script loads all JLD2 files, computes means/standard deviations grouped by method and parameters, and outputs `aggregated_results.csv`.
+## Figures
 
-## Inference with a noisy estimate of bias
+Only the CSV files in `results/` need to be copied back from the cluster. The following
+commands use TeX Live (including PGFPlots, pdfLaTeX and LuaLaTeX) and ggplot2.
+The PDF filenames agree with those in the manuscript.
 
-The directory `noisy_bias/` contains the simulation for Section 4.3: biased estimates
-$Y_{i1} \sim \mathrm{N}(\mu_i + b_i, \sigma_1^2)$ and bias estimates $Y_{i0} \sim \mathrm{N}(b_i, 1)$ with
-$b_i \sim 0.7\,\mathrm{N}(0, 0.2^2) + 0.3\,\mathrm{N}(0.8, 0.2^2)$, $n = 10{,}000$ and $10\%$ alternatives with
-$\mu_i = 1.25$. The design is indexed by $\gamma = 1/\sqrt{1 + \sigma_1^2} \in \{0.92, 0.96, 0.98, 0.99, 0.995\}$.
-Each task computes two oracles (true $b_i$; true bias distribution), the bias-corrected z-test, normal
-empirical and hierarchical Bayes, the NPMLE, and the DP and DPGM partially Bayes p-values
-(`noisy_bias/methods.jl`).
-
-```bash
-# one task locally (TASK_ID in 1:500; γ varies fastest), with short chains for a quick check
-NOISY_BIAS_SWEEPS=1000 julia --project=. noisy_bias/simulation.jl 4
-
-# all 500 tasks on SLURM, from the repository root
-sbatch noisy_bias/simulation.sbatch
-
-# refit only the NPMLE of finished tasks after a change to its grid (reuses the stored data)
-sbatch noisy_bias/npmle.sbatch
-
-# aggregate noisy_bias/results/ into noisy_bias/aggregated_results.csv
-julia --project=. noisy_bias/analyze.jl
+```sh
+cd figures
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+julia --project=. palmieri.jl
+julia --project=. densities.jl
+Rscript chickens.R
+for f in *.tex; do pdflatex -halt-on-error "$f" || exit 1; done
 ```
-
-## Data Applications
-
-### Palmieri microarray analysis
-
-See `data_applications/palmieri/README.md` for instructions. 
-
-### Slamming-the-sham chicken experiment
-
-See `data_applications/Slamming-the-sham/README.md` for instructions.
