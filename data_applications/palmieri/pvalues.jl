@@ -42,14 +42,13 @@ R = [reduce(hcat, read_part.(i:i+9)) for i in 1:10:40]
 rb_pvals = reduce(hcat, [vec(mean(r, dims=2)) for r in R])  # genes × chains
 pooled = vec(mean(rb_pvals, dims=2))
 
-# Monte Carlo standard error of each chain's p-value, from 20 batch means
+# Estimate the variance of the average over independent chains using 20 batches per chain.
 mcse(x) = std(mean.(eachcol(reshape(x, :, 20)))) / sqrt(20)
-rel_mcse = reduce(hcat, [mcse.(eachrow(r)) for r in R]) ./ rb_pvals
-
-spread = std.(eachrow(log10.(rb_pvals)))
-expected = sqrt.(mean.(eachrow(rel_mcse .^ 2))) ./ log(10)
-println("sd of log10 p across chains: median ", round(median(spread), digits=3),
-    " (", round(median(expected), digits=3), " expected from Monte Carlo error)")
+chain_mcse = reduce(hcat, [mcse.(eachrow(r)) for r in R])
+pooled_mcse = [sqrt(sum(abs2, row)) / length(R) for row in eachrow(chain_mcse)]
+relative_mcse = pooled_mcse ./ pooled
+println("Median relative MCSE: ", median(relative_mcse))
+println("Relative MCSE of smallest p-value: ", relative_mcse[argmin(pooled)])
 
 diagnostics = [chain_diagnostics(stack(r[g, :] for r in R)) for g in eachindex(genes)]
 rhats = getproperty.(diagnostics, :rhat)
@@ -69,7 +68,7 @@ println("genes with pooled p in [0.0008, 0.00125]: ", sum(0.0008 .<= pooled_pval
 
 CSV.write(joinpath(dir, "diagnostics_by_gene.csv"),
           (; gene=genes, pvalue=pooled, rhat=rhats, ess=esses,
-             min_relative_mcse=minimum.(eachrow(rel_mcse)), max_relative_mcse=maximum.(eachrow(rel_mcse))))
+             mcse=pooled_mcse, relative_mcse))
 normal_pb = mean([CSV.File(joinpath(c, "normal_dp", "pvalues.csv")).pvalue for c in chains])
 ttest = data.ttest_pvals
 println("Discoveries at 0.001 (t-test, Normal PB, Pólya PB) ",
