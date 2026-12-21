@@ -1,8 +1,8 @@
 quantity,rhat,ESS
-clusters,1.001,3573
-logalpha,1.001,6082
-mean_variance,1.0,169837
-raw_tree_variance,1.01,509
-density_0,1.0,18605
-density_1,1.003,2753
-density_2,1.003,1694
+clusters,1.001,3457
+logalpha,1.001,5729
+mean_variance,1.0,99606
+raw_tree_variance,1.01,458
+density_0,1.0,9697
+density_1,1.003,2018
+density_2,1.003,1497
