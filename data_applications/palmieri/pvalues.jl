@@ -42,19 +42,21 @@ R = [reduce(hcat, read_part.(i:i+9)) for i in 1:10:40]
 rb_pvals = reduce(hcat, [vec(mean(r, dims=2)) for r in R])  # genes × chains
 pooled = vec(mean(rb_pvals, dims=2))
 
-# Estimate the variance of the average over independent chains using 20 batches per chain.
-mcse(x) = std(mean.(eachcol(reshape(x, :, 20)))) / sqrt(20)
-chain_mcse = reduce(hcat, [mcse.(eachrow(r)) for r in R])
-pooled_mcse = [sqrt(sum(abs2, row)) / length(R) for row in eachrow(chain_mcse)]
-relative_mcse = pooled_mcse ./ pooled
-println("Median relative MCSE: ", median(relative_mcse))
-println("Relative MCSE of smallest p-value: ", relative_mcse[argmin(pooled)])
-
-diagnostics = [chain_diagnostics(stack(r[g, :] for r in R)) for g in eachindex(genes)]
-rhats = getproperty.(diagnostics, :rhat)
-esses = getproperty.(diagnostics, :ess)
-println("per-gene R-hat: max ", round(maximum(rhats), digits=3),
-    "; ESS: median ", round(Int, median(esses)), ", min ", round(Int, minimum(esses)))
+# Tables S2 and S3. Each column contains the oracle p-values from one chain.
+rows = map(eachindex(genes)) do g
+    draws = stack(r[g, :] for r in R)
+    (; rhat, ess) = chain_diagnostics(draws)
+    mcse = std(draws) / sqrt(ess)
+    (; gene=genes[g], symbol=data.metadata.SYMBOL[genes[g]], pvalue=pooled[g],
+       rhat, ess, mcse, relative_mcse=mcse / pooled[g])
+end
+diagnostics = DataFrame(rows)
+CSV.write(joinpath(dir, "diagnostics_by_gene.csv"), diagnostics)
+println("per-gene R-hat: max ", round(maximum(diagnostics.rhat), digits=3),
+    "; ESS: median ", round(Int, median(diagnostics.ess)), ", min ", round(Int, minimum(diagnostics.ess)))
+println("Median relative MCSE: ", median(diagnostics.relative_mcse))
+println("Relative MCSE of smallest p-value: ", diagnostics.relative_mcse[argmin(pooled)])
+println("Within two MCSEs of 0.001: ", sum(abs.(pooled .- 0.001) .<= 2 .* diagnostics.mcse))
 
 # Threshold 0.001 as in the paper: RB p-values for the selected genes, counting p-values for the rest
 pvals = copy(counting_pvals)
@@ -66,15 +68,19 @@ println("p <= 0.001: per chain ", length.(discoveries), ", pooled ", sum(pooled_
     ", in every chain ", length(intersect(discoveries...)), ", in some chain ", length(union(discoveries...)))
 println("genes with pooled p in [0.0008, 0.00125]: ", sum(0.0008 .<= pooled_pvals .<= 0.00125))
 
-CSV.write(joinpath(dir, "diagnostics_by_gene.csv"),
-          (; gene=genes, pvalue=pooled, rhat=rhats, ess=esses,
-             mcse=pooled_mcse, relative_mcse))
 normal_pb = mean([CSV.File(joinpath(c, "normal_dp", "pvalues.csv")).pvalue for c in chains])
 ttest = data.ttest_pvals
 println("Discoveries at 0.001 (t-test, Normal PB, Pólya PB) ",
         count.(<=(0.001), (ttest, normal_pb, pooled_pvals)))
 
 if data.sign_flips === nothing
+    # Table S3, in increasing order of the unrounded p-values.
+    ranked = sort(diagnostics, :pvalue)
+    below = last(findall(<(0.001), ranked.pvalue), 5)
+    above = first(findall(>(0.001), ranked.pvalue), 5)
+    CSV.write("results/palmieri_mcse.csv",
+              ranked[vcat(below, above), [:symbol, :pvalue, :mcse, :relative_mcse]])
+
     normal = CSV.File(joinpath(dir, "normal_boundary.csv"))
     polya = CSV.File(joinpath(dir, "boundary.csv"))
     @assert normal.vars == polya.vars == var.(eachrow(data.differences))
