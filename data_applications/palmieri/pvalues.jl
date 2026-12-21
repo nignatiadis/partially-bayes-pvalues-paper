@@ -51,10 +51,11 @@ expected = sqrt.(mean.(eachrow(rel_mcse .^ 2))) ./ log(10)
 println("sd of log10 p across chains: median ", round(median(spread), digits=3),
     " (", round(median(expected), digits=3), " expected from Monte Carlo error)")
 
-rhats = [rhat([r[g, :] for r in R]) for g in eachindex(genes)]
-esses = [sum(ess(r[g, :]) for r in R) for g in eachindex(genes)]
+diagnostics = [chain_diagnostics(stack(r[g, :] for r in R)) for g in eachindex(genes)]
+rhats = getproperty.(diagnostics, :rhat)
+esses = getproperty.(diagnostics, :ess)
 println("per-gene R-hat: max ", round(maximum(rhats), digits=3),
-    "; total ESS: median ", round(Int, median(esses)), ", min ", round(Int, minimum(esses)))
+    "; ESS: median ", round(Int, median(esses)), ", min ", round(Int, minimum(esses)))
 
 # Threshold 0.001 as in the paper: RB p-values for the selected genes, counting p-values for the rest
 pvals = copy(counting_pvals)

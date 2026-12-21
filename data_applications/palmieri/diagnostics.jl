@@ -1,4 +1,4 @@
-# Supplement J and the posterior intervals in Figure 7b.
+# Table S2 and the posterior intervals in Figure 7b.
 using JLD2, CSV, DataFrames, StaticArrays, EmpirikosBNP, Distributions
 include("chain_tools.jl")
 
@@ -25,8 +25,8 @@ for c in 1:4, b in 1000:1000:1_000_000
 end
 
 summary_table = map(1:length(quantities)) do k
-    chains = eachcol(traces[:, :, k])
-    (; quantity=quantities[k], rhat=round(rhat(chains), digits=3), ESS=round(Int, sum(ess, chains)))
+    d = chain_diagnostics(traces[:, :, k])
+    (; quantity=quantities[k], rhat=round(d.rhat, digits=3), ESS=round(Int, d.ess))
 end
 CSV.write("results/palmieri_diagnostics.csv", summary_table)
 lower = [quantile(row, 0.005) for row in eachrow(densities)]

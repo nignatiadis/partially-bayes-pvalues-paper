@@ -1,27 +1,31 @@
 using Statistics
-using LinearAlgebra
 
-# Effective sample size (Geyer's initial monotone sequence estimator)
-function ess(x)
-    n = length(x)
-    z = x .- mean(x)
-    autocor(k) = @views dot(z[1:n-k], z[1+k:n]) / dot(z, z)
-    ess_sum = 0.0
-    previous = Inf
-    for k in 0:(n ÷ 2 - 1)
-        pair = min(autocor(2k) + autocor(2k + 1), previous)
-        pair <= 0 && break
-        ess_sum += pair
-        previous = pair
+# Split R-hat and effective sample size (Gelman et al., 2013, Sections 11.4–11.5).
+# Each column of draws is one chain after burn-in.
+function chain_diagnostics(draws)
+    n, m = size(draws, 1) ÷ 2, 2 * size(draws, 2)
+    x = reshape(draws, n, m)
+    W = mean(var(x, dims=1))
+    B = n * var(mean(x, dims=1))
+    var_plus = ((n - 1) * W + B) / n
+
+    function rho(t)
+        s = 0.0
+        for j in 1:m
+            @simd for i in 1:n-t
+                s += abs2(x[i+t, j] - x[i, j])
+            end
+        end
+        V = s / (m * (n - t))
+        1 - V / (2 * var_plus)
     end
-    n / (2 * ess_sum - 1)
-end
 
-# Split R-hat: each chain is cut into two halves
-function rhat(chains)
-    n = minimum(length, chains) ÷ 2
-    halves = [chain[(h-1)*n .+ (1:n)] for chain in chains for h in 1:2]
-    W = mean(var.(halves))
-    B = n * var(mean.(halves))
-    sqrt(((n - 1) / n * W + B / n) / W)
+    # Stop before the first negative pair sum, as in (11.8).
+    tau = 1 + 2 * rho(1)
+    for t in 2:2:n-2
+        pair = rho(t) + rho(t + 1)
+        pair < 0 && break
+        tau += 2 * pair
+    end
+    (; rhat=sqrt(var_plus / W), ess=m * n / tau)
 end
