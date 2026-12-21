@@ -50,13 +50,15 @@ savefig(plot_pvalues_qq(d), "qqplot_palmieri.pdf")
 savefig(plot_pvalues_qq(flipped; scale=5), "qqplot_palmieri_flip.pdf")
 
 edges = 0:0.05:1
-open("bins.dat", "w") do io
-    println(io, "p ttest normal polya")
-    for (a, b) in zip(edges, edges[2:end])
-        heights = map((d.ttest, d.normal_pb, d.polya_pb)) do p
-            20 * count(x -> a <= x < b || x == b == 1, p) / length(p)
+for (data, file) in ((d, "histograms_palmieri.dat"), (flipped, "histograms_palmieri_flip.dat"))
+    open(file, "w") do io
+        println(io, "p ttest normal polya")
+        for (a, b) in zip(edges, edges[2:end])
+            heights = map((data.ttest, data.normal_pb, data.polya_pb)) do p
+                20 * count(x -> a <= x < b || x == b == 1, p) / length(p)
+            end
+            println(io, join((round((a + b) / 2, digits=3), heights...), " "))
         end
-        println(io, join((round((a + b) / 2, digits=3), heights...), " "))
     end
 end
 

@@ -5,7 +5,7 @@
 \definecolor{ttest}{HTML}{E69F00}
 \definecolor{normal}{HTML}{56B4E9}
 \definecolor{polya}{HTML}{009E73}
-\pgfplotstableread{bins.dat}\bins
+\pgfplotstableread{\jobname.dat}\bins
 \newcommand{\histpanel}[4]{
   \begin{axis}[
     at={(47bp,#1bp)},anchor=south west,scale only axis,

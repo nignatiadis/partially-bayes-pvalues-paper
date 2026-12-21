@@ -115,4 +115,5 @@ julia --project=. palmieri.jl
 julia --project=. densities.jl
 Rscript chickens.R
 for f in *.tex; do pdflatex -halt-on-error "$f" || exit 1; done
+pdflatex -halt-on-error -jobname=histograms_palmieri_flip histograms_palmieri.tex
 ```
